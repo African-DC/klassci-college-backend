@@ -57,16 +57,17 @@ async def search(
         return SearchResponse(results=[])
 
     # AsyncSession is not safe to share between concurrently running tasks.
+    requested = set(data.types) if data.types is not None else set(PREVIEW_PERMISSIONS)
     results: list[SearchResult] = []
-    if students_allowed:
+    if students_allowed and "student" in requested:
         results.extend(await search_students(db, query))
-    if classes_allowed:
+    if classes_allowed and "class" in requested:
         results.extend(await search_classes(db, query))
-    if teachers_allowed:
+    if teachers_allowed and "teacher" in requested:
         results.extend(await search_teachers(db, query))
-    if parents_allowed:
+    if parents_allowed and "parent" in requested:
         results.extend(await search_parents(db, query))
-    if enrollments_allowed:
+    if enrollments_allowed and "enrollment" in requested:
         results.extend(await search_enrollments(db, query))
     return SearchResponse(results=results)
 

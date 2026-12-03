@@ -20,6 +20,7 @@ class SearchResponse(BaseModel):
 
 class SearchRequest(BaseModel):
     q: str = Field(min_length=2, max_length=100)
+    types: list[SearchKind] | None = Field(default=None, min_length=1, max_length=5)
 
 
 class PreviewRequest(BaseModel):

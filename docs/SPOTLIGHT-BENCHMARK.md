@@ -29,3 +29,7 @@ production n'est déclaré atteint sans mesures.
 Recette restante : 5 000 et 20 000 élèves, noms fréquents, accents, homonymes,
 matricules, catégories séparées et combinées, 20 utilisateurs concurrents,
 p95 HTTP, isolation réelle entre deux bases, vérification des logs et traces.
+
+Pour les intentions de classe, POST /admin/search accepte désormais types: ["class"].
+Les autres fournisseurs ne sont pas interrogés. Sans types, les cinq fournisseurs
+autorisés restent disponibles. Le filtre ne confère aucun droit.

@@ -159,3 +159,39 @@ def test_fuzzy_candidates_are_prefix_only_and_capped() -> None:
     assert "like 'ko%" in sql
     assert "like '%%" not in sql
     assert "limit 32" in sql
+
+
+def test_class_only_search_skips_unrequested_providers(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+        patch("app.routers.search.search_teachers", new_callable=AsyncMock) as teachers,
+        patch("app.routers.search.search_parents", new_callable=AsyncMock) as parents,
+        patch("app.routers.search.search_enrollments", new_callable=AsyncMock) as enrollments,
+    ):
+        permission.return_value = True
+        classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
+        response = client.post("/admin/search", json={"q": "6e A", "types": ["class"]})
+        assert response.status_code == 200
+        assert [row["type"] for row in response.json()["results"]] == ["class"]
+        classes.assert_awaited_once()
+        for unrequested in (students, teachers, parents, enrollments):
+            unrequested.assert_not_awaited()
+
+
+def test_requested_type_cannot_grant_permission(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+    ):
+        permission.side_effect = lambda user, db, slug: slug == "admin:students:read"
+        response = client.post("/admin/search", json={"q": "6e A", "types": ["class"]})
+        assert response.status_code == 200
+        assert response.json() == {"results": []}
+        students.assert_not_awaited()
+        classes.assert_not_awaited()
+        for types in ([], ["payment"], ["class"] * 6):
+            response = client.post("/admin/search", json={"q": "6e A", "types": types})
+            assert response.status_code == 422
