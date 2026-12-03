@@ -135,9 +135,8 @@ async def count_current_review_enrollments(db: AsyncSession) -> int | None:
 
     An absent or ambiguous current year is unknown, never an invented zero.
     """
-    years = (
-        await db.execute(select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2))
-    ).scalars().all()
+    year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+    years = (await db.execute(year_stmt)).scalars().all()
     if len(years) != 1:
         return None
     stmt = _filtered(

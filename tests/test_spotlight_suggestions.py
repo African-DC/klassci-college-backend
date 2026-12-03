@@ -1,4 +1,5 @@
 """Spotlight review aggregate: permissions, unknown year and exact cohort."""
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -10,7 +11,9 @@ from app.repositories.enrollment_repository import count_current_review_enrollme
 def test_suggestions_require_both_permissions(client: TestClient) -> None:
     with (
         patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
-        patch("app.routers.search.count_current_review_enrollments", new_callable=AsyncMock) as count,
+        patch(
+            "app.routers.search.count_current_review_enrollments", new_callable=AsyncMock
+        ) as count,
     ):
         for granted in (set(), {"enrollments:read"}, {"enrollments:validate"}):
             permission.return_value = granted
