@@ -215,9 +215,7 @@ async def resolve_permissions(
     if current_user.auth_method == "pat":
         from app.services.pat_service import scope_matches
 
-        return {
-            slug for slug in permission_slugs if scope_matches(current_user.pat_scopes, slug)
-        }
+        return {slug for slug in permission_slugs if scope_matches(current_user.pat_scopes, slug)}
 
     from app.repositories.permission_repository import list_user_permissions
 

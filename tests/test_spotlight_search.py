@@ -165,7 +165,13 @@ def test_class_only_search_skips_unrequested_providers(client: TestClient) -> No
         patch("app.routers.search.search_parents", new_callable=AsyncMock) as parents,
         patch("app.routers.search.search_enrollments", new_callable=AsyncMock) as enrollments,
     ):
-        permission.return_value = {"admin:students:read", "admin:classes:read", "admin:teachers:read", "admin:parents:read", "enrollments:read"}
+        permission.return_value = {
+            "admin:students:read",
+            "admin:classes:read",
+            "admin:teachers:read",
+            "admin:parents:read",
+            "enrollments:read",
+        }
         classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
         response = client.post("/admin/search", json={"q": "6e A", "types": ["class"]})
         assert response.status_code == 200
@@ -218,7 +224,6 @@ async def test_bulk_pat_permissions_do_not_inherit_owner_permissions() -> None:
     with patch(
         "app.repositories.permission_repository.list_user_permissions", new_callable=AsyncMock
     ) as permissions:
-        assert await resolve_permissions(
-            user, db, ("admin:classes:read", "admin:students:read")
-        ) == {"admin:classes:read"}
+        granted = await resolve_permissions(user, db, ("admin:classes:read", "admin:students:read"))
+        assert granted == {"admin:classes:read"}
         permissions.assert_not_awaited()
