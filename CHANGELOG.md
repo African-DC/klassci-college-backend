@@ -9,7 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
-- Spotlight : retrouvez élèves, classes, enseignants, parents et inscriptions par matricule ou nom selon vos droits *(administration)*
+- Spotlight : retrouvez vos dossiers autorisés par nom ou matricule, avec classement par pertinence et tolérance à certaines fautes de frappe *(administration)*
 - La direction et la comptabilité consultent les échéanciers de toute l'école par classe, avec retards exigibles et exports Excel ou PDF *(administration, direction)*
 - Emploi du temps : récréations, pauses et séances spéciales récurrentes, indépendantes des matières, configurables par établissement ou classe, avec contraintes de conflit et affichage dédié *(administration)* (#547)
 - Paramètres : horaires de l'emploi du temps configurables par établissement avec validation des plages, contrôle des permissions et audit des modifications *(direction, administration)*

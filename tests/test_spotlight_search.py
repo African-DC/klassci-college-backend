@@ -117,7 +117,7 @@ def test_new_queries_project_only_authorized_directory_fields() -> None:
             )
         ).lower()
         assert "archived_at is null" in sql
-        assert "limit 4" in sql
+        assert "limit 32" in sql
         assert "phone" not in sql
         assert "email" not in sql
     sql = str(
@@ -128,7 +128,7 @@ def test_new_queries_project_only_authorized_directory_fields() -> None:
     assert "students.archived_at is null" in sql
     assert "enrollments.archived_at is null" in sql
     assert "academic_years.is_current" in sql
-    assert "limit 4" in sql
+    assert "limit 32" in sql
     assert "payments" not in sql
 
 
@@ -148,3 +148,14 @@ def test_http_teacher_permission_does_not_unlock_other_providers(client: TestCli
         assert [row["type"] for row in response.json()["results"]] == ["teacher"]
         for denied in (students, classes, parents, enrollments):
             denied.assert_not_awaited()
+
+
+def test_fuzzy_candidates_are_prefix_only_and_capped() -> None:
+    sql = str(
+        student_statement("Kouasi", 32, fuzzy=True).compile(
+            dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    ).lower()
+    assert "like 'ko%%'" in sql
+    assert "like '%%" not in sql
+    assert "limit 32" in sql

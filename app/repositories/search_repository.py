@@ -1,6 +1,6 @@
 """Bounded search over existing tenant-local indexes."""
 
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import and_, case, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.names import compact, normalize
@@ -8,8 +8,10 @@ from app.models.academic import AcademicYear, Class
 from app.models.enrollment import Enrollment
 from app.models.user import Parent, Student, TeacherProfile
 from app.schemas.search import SearchResult
+from app.services.search_ranking import candidate_anchors, rank_matches
 
 MAX_PER_PROVIDER = 4
+CANDIDATE_CAP = 32
 
 
 def prefix(value: str) -> str:
@@ -46,18 +48,56 @@ def student_predicates(query: str):
     return or_(*predicates)
 
 
-def student_statement(query: str, limit: int):
+def student_statement(query: str, limit: int, *, fuzzy: bool = False):
     exact = case((Student.enrollment_number == query, 0), else_=1)
+    key = compact(query)
+    name_exact = case(
+        (or_(Student.first_name_key == key, Student.last_name_key == key), 0), else_=1
+    )
+    condition = (
+        anchor_predicates(Student.first_name_key, Student.last_name_key, query, compact_keys=True)
+        if fuzzy
+        else student_predicates(query)
+    )
     return (
         select(Student.id, Student.first_name, Student.last_name, Student.enrollment_number)
-        .where(Student.archived_at.is_(None), student_predicates(query))
-        .order_by(exact, Student.last_name_key, Student.first_name_key, Student.id)
+        .where(Student.archived_at.is_(None), condition)
+        .order_by(exact, name_exact, Student.last_name_key, Student.first_name_key, Student.id)
         .limit(limit)
     )
 
 
+def anchor_predicates(first, last, query: str, *, compact_keys: bool):
+    anchors = candidate_anchors(query, compact_keys=compact_keys)
+    if not anchors:
+        return false()
+    return or_(
+        *(column.like(prefix(anchor), escape="!") for anchor in anchors for column in (first, last))
+    )
+
+
+async def ranked_rows(db: AsyncSession, query: str, exact_stmt, fuzzy_stmt, *, matricule: bool):
+    """Only broaden if the strict result set does not fill the four slots."""
+    exact_rows = (await db.execute(exact_stmt)).all()
+    exact = rank_matches(query, exact_rows, matricule=matricule, strict=True)
+    if len(exact) >= MAX_PER_PROVIDER or not candidate_anchors(query, compact_keys=True):
+        return exact[:MAX_PER_PROVIDER]
+    candidates = (await db.execute(fuzzy_stmt)).all()
+    seen = {row.id for row in exact}
+    approximate = rank_matches(
+        query, [row for row in candidates if row.id not in seen], matricule=False, strict=False
+    )
+    return (exact + approximate)[:MAX_PER_PROVIDER]
+
+
 async def search_students(db: AsyncSession, query: str) -> list[SearchResult]:
-    rows = (await db.execute(student_statement(query, MAX_PER_PROVIDER))).all()
+    rows = await ranked_rows(
+        db,
+        query,
+        student_statement(query, CANDIDATE_CAP),
+        student_statement(query, CANDIDATE_CAP, fuzzy=True),
+        matricule=True,
+    )
     return [
         SearchResult(
             type="student",
@@ -80,7 +120,9 @@ async def search_classes(db: AsyncSession, query: str) -> list[SearchResult]:
     return [SearchResult(type="class", id=row.id, label=row.name) for row in rows]
 
 
-def person_statement(model: type[Parent] | type[TeacherProfile], query: str):
+def person_statement(
+    model: type[Parent] | type[TeacherProfile], query: str, *, fuzzy: bool = False
+):
     """Use indexed name prefixes and MySQL's existing name collation."""
     words = query.split()
     predicates = [
@@ -101,16 +143,28 @@ def person_statement(model: type[Parent] | type[TeacherProfile], query: str):
                 ),
             ]
         )
+    condition = (
+        anchor_predicates(model.first_name, model.last_name, query, compact_keys=False)
+        if fuzzy
+        else or_(*predicates)
+    )
+    exact_name = case((or_(model.first_name == query, model.last_name == query), 0), else_=1)
     return (
         select(model.id, model.first_name, model.last_name)
-        .where(model.archived_at.is_(None), or_(*predicates))
-        .order_by(model.last_name, model.first_name, model.id)
-        .limit(MAX_PER_PROVIDER)
+        .where(model.archived_at.is_(None), condition)
+        .order_by(exact_name, model.last_name, model.first_name, model.id)
+        .limit(CANDIDATE_CAP)
     )
 
 
 async def search_teachers(db: AsyncSession, query: str) -> list[SearchResult]:
-    rows = (await db.execute(person_statement(TeacherProfile, query))).all()
+    rows = await ranked_rows(
+        db,
+        query,
+        person_statement(TeacherProfile, query),
+        person_statement(TeacherProfile, query, fuzzy=True),
+        matricule=False,
+    )
     return [
         SearchResult(type="teacher", id=row.id, label=f"{row.last_name} {row.first_name}")
         for row in rows
@@ -118,20 +172,32 @@ async def search_teachers(db: AsyncSession, query: str) -> list[SearchResult]:
 
 
 async def search_parents(db: AsyncSession, query: str) -> list[SearchResult]:
-    rows = (await db.execute(person_statement(Parent, query))).all()
+    rows = await ranked_rows(
+        db,
+        query,
+        person_statement(Parent, query),
+        person_statement(Parent, query, fuzzy=True),
+        matricule=False,
+    )
     return [
         SearchResult(type="parent", id=row.id, label=f"{row.last_name} {row.first_name}")
         for row in rows
     ]
 
 
-def enrollment_statement(query: str):
+def enrollment_statement(query: str, *, fuzzy: bool = False):
     """Current-year records only; no fee, payment or contact information."""
+    condition = (
+        anchor_predicates(Student.first_name_key, Student.last_name_key, query, compact_keys=True)
+        if fuzzy
+        else student_predicates(query)
+    )
     return (
         select(
             Enrollment.id,
             Student.first_name,
             Student.last_name,
+            Student.enrollment_number,
             Class.name.label("class_name"),
             AcademicYear.name.label("year_name"),
         )
@@ -142,7 +208,7 @@ def enrollment_statement(query: str):
             Enrollment.archived_at.is_(None),
             Student.archived_at.is_(None),
             AcademicYear.is_current.is_(True),
-            student_predicates(query),
+            condition,
         )
         .order_by(
             case((Student.enrollment_number == query, 0), else_=1),
@@ -150,12 +216,18 @@ def enrollment_statement(query: str):
             Student.first_name_key,
             Enrollment.id,
         )
-        .limit(MAX_PER_PROVIDER)
+        .limit(CANDIDATE_CAP)
     )
 
 
 async def search_enrollments(db: AsyncSession, query: str) -> list[SearchResult]:
-    rows = (await db.execute(enrollment_statement(query))).all()
+    rows = await ranked_rows(
+        db,
+        query,
+        enrollment_statement(query),
+        enrollment_statement(query, fuzzy=True),
+        matricule=True,
+    )
     return [
         SearchResult(
             type="enrollment",
