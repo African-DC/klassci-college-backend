@@ -22,8 +22,15 @@ def candidate_anchors(query: str, *, compact_keys: bool) -> tuple[str, ...]:
 
 
 def name_score(query: str, first_name: str, last_name: str) -> int:
-    key = compact(query)
-    first, last = compact(first_name), compact(last_name)
+    return _name_score(
+        compact(query),
+        compact(first_name),
+        compact(last_name),
+        bool(candidate_anchors(query, compact_keys=True)),
+    )
+
+
+def _name_score(key: str, first: str, last: str, allow_fuzzy: bool) -> int:
     if not key:
         return 0
     names = [first, last, first + last, last + first]
@@ -33,7 +40,7 @@ def name_score(query: str, first_name: str, last_name: str) -> int:
         return 98
     if any(name.startswith(key) for name in names):
         return 95
-    if not candidate_anchors(query, compact_keys=True):
+    if not allow_fuzzy:
         return 0
     return min(89, round(max((fuzz.ratio(key, name) for name in names if name), default=0)))
 
@@ -41,22 +48,19 @@ def name_score(query: str, first_name: str, last_name: str) -> int:
 def rank_matches(query: str, rows, *, matricule: bool, strict: bool):
     """Exact identifiers outrank full names, name prefixes and fuzzy matches."""
     scored = []
+    key = compact(query)
+    folded = query.casefold()
+    allow_fuzzy = bool(candidate_anchors(query, compact_keys=True))
     for row in rows:
+        first, last = compact(row.first_name), compact(row.last_name)
         number = getattr(row, "enrollment_number", None) if matricule else None
-        if number and number.casefold() == query.casefold():
+        if number and number.casefold() == folded:
             score = 110
         else:
-            score = name_score(query, row.first_name, row.last_name)
+            score = _name_score(key, first, last, allow_fuzzy)
         # SQL strict matches include prefixes of each name component (e.g.
         # KOUA JE, which need not prefix the concatenated normalized name).
         if strict or score >= FUZZY_THRESHOLD:
-            scored.append((score, row))
-    scored.sort(
-        key=lambda entry: (
-            -entry[0],
-            compact(entry[1].last_name),
-            compact(entry[1].first_name),
-            entry[1].id,
-        )
-    )
-    return [row for _, row in scored]
+            scored.append((-score, last, first, row.id, row))
+    scored.sort(key=lambda entry: entry[:4])
+    return [row for _, _, _, _, row in scored]

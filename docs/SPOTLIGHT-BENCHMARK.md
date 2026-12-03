@@ -73,3 +73,17 @@ la vérification du compte actif, du tenant et du token. Le chemin PAT et
 les chargements de profils des services métier restent inchangés. Aucun
 cache inter-requêtes, aucune modification des permissions. La baisse de
 latence reste à mesurer avec les sept mêmes scénarios HTTP.
+
+## Lot 28 — classement et régression de révocation
+
+Lot 27 : 6/6 E2E et 700/700 HTTP (47222877843), P95 en ms :
+94,23 / 105,55 / 307,59 / 78,67 / 161,51 / 349,80 / 121,11.
+Cinq scénarios sur sept sous 200 ms, sans preuve de causalité isolée entre runners.
+CI backend : un échec sur le simulateur SQL du test de révocation (pas de
+one_or_none), 2366 réussis. Le simulateur renvoie la projection fraîche
+sans modifier le scénario d'authentification avant/après suppression.
+Le classement calcule les clés normalisées et l'éligibilité fuzzy une fois
+par requête, puis chaque nom une fois par candidat, et conserve les scores,
+le départage, les limites et les permissions. La construction du SELECT fuzzy
+est différée jusqu'à son utilisation. Aucun cache partagé ni changement de
+normalisation. Retest des sept scénarios requis.

@@ -42,6 +42,9 @@ class _Resultat:
     def scalar_one_or_none(self) -> object:
         return self._valeur
 
+    def one_or_none(self) -> object:
+        return self._valeur
+
 
 @dataclass
 class _Jeton:
@@ -97,6 +100,12 @@ class _BaseComptes:
         if rendu.startswith("select") and "from users" in rendu:
             for compte in self.comptes:
                 if compte.id in valeurs or compte.email in valeurs:
+                    if rendu.startswith("select users.email, users.role, users.is_active"):
+                        return _Resultat(
+                            SimpleNamespace(
+                                email=compte.email, role=compte.role, is_active=compte.is_active
+                            )
+                        )
                     return _Resultat(compte)
             return _Resultat(None)
 

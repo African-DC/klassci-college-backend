@@ -124,7 +124,7 @@ async def ranked_rows(db: AsyncSession, query: str, exact_stmt, fuzzy_stmt, *, m
     exact = rank_matches(query, list(unique.values()), matricule=matricule, strict=True)
     if len(exact) >= MAX_PER_PROVIDER or not candidate_anchors(query, compact_keys=True):
         return exact[:MAX_PER_PROVIDER]
-    candidates = (await db.execute(fuzzy_stmt)).all()
+    candidates = (await db.execute(fuzzy_stmt())).all()
     seen = {row.id for row in exact}
     approximate = rank_matches(
         query, [row for row in candidates if row.id not in seen], matricule=False, strict=False
@@ -139,7 +139,7 @@ async def search_students(db: AsyncSession, query: str) -> list[SearchResult]:
         student_single_word_statement(query, CANDIDATE_CAP)
         if len(normalize(query).split()) == 1
         else student_statement(query, CANDIDATE_CAP),
-        student_statement(query, CANDIDATE_CAP, fuzzy=True),
+        lambda: student_statement(query, CANDIDATE_CAP, fuzzy=True),
         matricule=True,
     )
     return [
@@ -214,7 +214,7 @@ async def search_teachers(db: AsyncSession, query: str) -> list[SearchResult]:
         db,
         query,
         person_statement(TeacherProfile, query),
-        person_statement(TeacherProfile, query, fuzzy=True),
+        lambda: person_statement(TeacherProfile, query, fuzzy=True),
         matricule=False,
     )
     return [
@@ -228,7 +228,7 @@ async def search_parents(db: AsyncSession, query: str) -> list[SearchResult]:
         db,
         query,
         person_statement(Parent, query),
-        person_statement(Parent, query, fuzzy=True),
+        lambda: person_statement(Parent, query, fuzzy=True),
         matricule=False,
     )
     return [
@@ -278,7 +278,7 @@ async def search_enrollments(db: AsyncSession, query: str) -> list[SearchResult]
         db,
         query,
         enrollment_statement(query),
-        enrollment_statement(query, fuzzy=True),
+        lambda: enrollment_statement(query, fuzzy=True),
         matricule=True,
     )
     return [

@@ -1,14 +1,17 @@
 """Real SQL regression cases on synthetic, isolated SQLite data."""
 
 from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.database import Base
+from app.core.names import compact
 from app.models.user import Student
-from app.repositories.search_repository import search_students
-from app.services.search_ranking import candidate_anchors, name_score
+from app.repositories.search_repository import ranked_rows, search_students
+from app.services.search_ranking import FUZZY_THRESHOLD, candidate_anchors, name_score, rank_matches
 
 
 @pytest.mark.parametrize(
@@ -107,3 +110,43 @@ async def test_common_prefix_does_not_crowd_out_exact_names_or_matricule() -> No
             assert {row.id for row in exact[1:]} == {101, 102, 103}
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize("query", ["Kouamé", "Marie Kouame", "Kouame Marie", "Koume", "SP02"])
+@pytest.mark.parametrize("strict", [True, False])
+def test_rank_order_matches_reference(query: str, strict: bool) -> None:
+    rows = [
+        SimpleNamespace(id=i, first_name=first, last_name=last, enrollment_number=number)
+        for i, (first, last, number) in enumerate(
+            [
+                ("Marie", "Kouamé", "SP01"),
+                ("Jean", "Kouame", "SP02"),
+                ("Kouamé", "Yao", "SP03"),
+                ("Marie", "Kouamé", "SP04"),
+                ("Koume", "Kouame", "SP05"),
+                ("Paul", "Zadi", "SP06"),
+            ]
+        )
+    ]
+    scored = []
+    for row in rows:
+        score = (
+            110
+            if row.enrollment_number.casefold() == query.casefold()
+            else name_score(query, row.first_name, row.last_name)
+        )
+        if strict or score >= FUZZY_THRESHOLD:
+            scored.append((-score, compact(row.last_name), compact(row.first_name), row.id))
+    assert [row.id for row in rank_matches(query, rows, matricule=True, strict=strict)] == [
+        item[3] for item in sorted(scored)
+    ]
+
+
+async def test_fuzzy_statement_is_built_only_when_needed() -> None:
+    row = SimpleNamespace(id=1, first_name="Marie", last_name="Kouamé", enrollment_number="SP02")
+    db = AsyncMock()
+    db.execute.return_value.all = MagicMock(return_value=[row])
+    fuzzy = MagicMock()
+    assert await ranked_rows(db, "SP02", object(), fuzzy, matricule=True) == [row]
+    fuzzy.assert_not_called()
+    db.execute.assert_awaited_once()
