@@ -157,9 +157,7 @@ async def test_pending_evaluations_count_once_and_only_actionable_grades() -> No
 def test_finance_suggestions_require_consolidated_read(client: TestClient) -> None:
     with (
         patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
-        patch(
-            "app.routers.search.count_current_unpaid_fee_lines", new_callable=AsyncMock
-        ) as count,
+        patch("app.routers.search.count_current_unpaid_fee_lines", new_callable=AsyncMock) as count,
     ):
         for granted in ({"payments:read"}, {"payments:read:all"}):
             permission.return_value = granted
