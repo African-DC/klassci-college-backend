@@ -174,3 +174,61 @@ async def get_students_for_class_stats(
     result = await db.execute(stmt)
     students = result.scalars().all()
     return {s.id: s for s in students}
+
+
+def class_history_statement(
+    *,
+    class_id: int | None = None,
+    student_id: int | None = None,
+    status: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    """Shared scope for class attendance history, not exam attendance."""
+    stmt = (
+        select(AttendanceRecord, AttendanceContext.date.label("attendance_date"))
+        .join(AttendanceContext, AttendanceRecord.context_id == AttendanceContext.id)
+        .join(Student, AttendanceRecord.student_id == Student.id)
+        .where(AttendanceContext.entity_type == "class", Student.archived_at.is_(None))
+    )
+    if class_id is not None:
+        stmt = stmt.where(AttendanceContext.context_id == class_id)
+    if student_id is not None:
+        stmt = stmt.where(AttendanceRecord.student_id == student_id)
+    if status is not None:
+        stmt = stmt.where(AttendanceRecord.status == status)
+    if date_from is not None:
+        stmt = stmt.where(AttendanceContext.date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(AttendanceContext.date <= date_to)
+    return stmt
+
+
+async def list_class_history(
+    db: AsyncSession,
+    *,
+    class_id: int | None = None,
+    student_id: int | None = None,
+    status: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = 1,
+    size: int = 20,
+) -> tuple[list[tuple[AttendanceRecord, date]], int]:
+    stmt = class_history_statement(
+        class_id=class_id,
+        student_id=student_id,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    count = select(func.count()).select_from(stmt.subquery())
+    total = int((await db.execute(count)).scalar_one())
+    rows = (
+        await db.execute(
+            stmt.order_by(AttendanceContext.date.desc(), AttendanceRecord.id.desc())
+            .offset((page - 1) * size)
+            .limit(size)
+        )
+    ).all()
+    return [(record, attendance_date) for record, attendance_date in rows], total

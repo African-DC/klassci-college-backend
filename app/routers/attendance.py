@@ -2,11 +2,12 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_permission
 from app.schemas.attendance import (
+    AttendanceHistoryResponse,
     ClassAttendanceStats,
     SessionCreate,
     SessionResponse,
@@ -82,4 +83,31 @@ async def get_class_stats(
         academic_year_id=academic_year_id,
         date_from=date_from,
         date_to=date_to,
+    )
+
+
+@router.get("/history", response_model=AttendanceHistoryResponse)
+async def get_class_history(
+    response: Response,
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    status_filter: str | None = Query(None, alias="status"),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    _: None = require_permission("attendance:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> AttendanceHistoryResponse:
+    """Administrative class attendance history, paginated and tenant-scoped."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await attendance_service.get_class_history(
+        db,
+        class_id=class_id,
+        student_id=student_id,
+        status=status_filter,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        size=size,
     )
