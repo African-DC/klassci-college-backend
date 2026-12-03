@@ -25,7 +25,10 @@ def test_suggestions_require_both_permissions(client: TestClient) -> None:
             count.return_value = expected
             response = client.get("/admin/search/suggestions")
             assert response.status_code == 200
-            assert response.json() == {"enrollment_review_count": expected, "attendance_absent_count": None}
+            assert response.json() == {
+                "enrollment_review_count": expected,
+                "attendance_absent_count": None,
+            }
             assert response.headers["Cache-Control"] == "private, no-store"
 
 
