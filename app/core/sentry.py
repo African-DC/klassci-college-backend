@@ -73,7 +73,7 @@ def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[
         path = urlsplit(url).path.rstrip("/") if isinstance(url, str) else ""
     except ValueError:
         path = ""
-    if path.endswith(("/admin/search", "/admin/search/preview")):
+    if path.endswith(("/admin/search", "/admin/search/preview", "/admin/search/suggestions")):
         # Drop the event entirely: a partial scrub cannot guarantee that a
         # captured exception, SQL binding or custom tag contains no pupil name.
         # Request timing remains available through sanitized infrastructure

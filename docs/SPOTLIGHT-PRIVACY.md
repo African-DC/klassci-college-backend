@@ -13,3 +13,9 @@ vérifier le proxy et les collecteurs déployés, avec une recherche fictive,
 et confirmer que les corps HTTP ne sont pas enregistrés. Les mesures de
 performance doivent utiliser des identifiants techniques et des durées sans
 corps de requête, résultat ni nom.
+
+Suggestions : GET /admin/search/suggestions ne renvoie qu’un agrégat de dossiers
+actifs de l’année courante, sous les deux droits enrollments:read et
+ enrollments:validate. Année absente ou multiple : null. Pas de noms ni d’IDs,
+Cache-Control private, no-store, événements Sentry exclus. Le nombre couvre
+prospect et en_validation, pas uniquement les dossiers déjà payés.

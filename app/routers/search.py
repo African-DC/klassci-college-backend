@@ -10,6 +10,7 @@ from app.core.dependencies import (
     get_tenant_db,
 )
 from app.core.exceptions import PermissionDeniedError
+from app.repositories.enrollment_repository import count_current_review_enrollments
 from app.repositories.search_preview_repository import load_preview
 from app.repositories.search_repository import (
     search_classes,
@@ -25,6 +26,7 @@ from app.schemas.search import (
     SearchRequest,
     SearchResponse,
     SearchResult,
+    SpotlightSuggestions,
 )
 
 router = APIRouter(prefix="/admin/search", tags=["search"])
@@ -86,3 +88,18 @@ async def preview(
         raise PermissionDeniedError(permission)
     response.headers["Cache-Control"] = "private, no-store"
     return await load_preview(db, data.type, data.id)
+
+
+@router.get("/suggestions", response_model=SpotlightSuggestions)
+async def suggestions(
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> SpotlightSuggestions:
+    """Small, tenant-local task aggregate with no student records."""
+    required = ("enrollments:read", "enrollments:validate")
+    granted = await dependencies.resolve_permissions(current_user, db, required)
+    if not set(required).issubset(granted):
+        raise PermissionDeniedError(" et ".join(required))
+    response.headers["Cache-Control"] = "private, no-store"
+    return SpotlightSuggestions(enrollment_review_count=await count_current_review_enrollments(db))

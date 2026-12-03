@@ -38,3 +38,7 @@ class SearchPreview(BaseModel):
     id: int
     label: str
     fields: list[PreviewField]
+
+
+class SpotlightSuggestions(BaseModel):
+    enrollment_review_count: int | None = Field(default=None, ge=0, le=9007199254740991)
