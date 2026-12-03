@@ -7,6 +7,7 @@ The timings are observations, not a production latency guarantee.
 
 import os
 from collections.abc import Iterator
+from math import ceil
 from time import perf_counter
 
 import pytest
@@ -50,7 +51,8 @@ class SessionBridge:
         return self.session.execute(statement)
 
 
-async def test_spotlight_mysql_synthetic_1000(conn: Connection) -> None:
+@pytest.mark.parametrize("size", [1000, 5000, 20000])
+async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
     rows = [
         {
             "first_name": "Test",
@@ -59,7 +61,7 @@ async def test_spotlight_mysql_synthetic_1000(conn: Connection) -> None:
             "last_name_key": f"zzbench{i:04d}",
             "enrollment_number": f"SPOTBENCH{i:04d}",
         }
-        for i in range(999)
+        for i in range(size - 1)
     ]
     rows.append(
         {
@@ -70,21 +72,32 @@ async def test_spotlight_mysql_synthetic_1000(conn: Connection) -> None:
             "enrollment_number": "SPOTBENCHTARGET",
         }
     )
-    conn.execute(Student.__table__.insert(), rows)
+    for offset in range(0, len(rows), 1000):
+        conn.execute(Student.__table__.insert(), rows[offset : offset + 1000])
 
     with Session(bind=conn) as session:
         bridge = SessionBridge(session)
-        for query in ("SPOTBENCHTARGET", "Zqfictf", "Zzbench"):
+        for scenario, query in (
+            ("matricule", "SPOTBENCHTARGET"),
+            ("typo", "Zqfictf"),
+            ("prefix", "Zzbench"),
+            ("full_name", "Zqfictif Marie"),
+            ("reverse_name", "Marie Zqfictif"),
+        ):
             durations = []
-            for _ in range(20):
+            for _ in range(50):
                 start = perf_counter()
                 matches = await search_students(bridge, query)
                 durations.append((perf_counter() - start) * 1000)
                 assert 0 < len(matches) <= 4
-                if query != "Zzbench":
+                if scenario != "prefix":
                     assert matches[0].subtitle == "SPOTBENCHTARGET"
             ordered = sorted(durations)
-            print(f"spotlight {query}: p50={ordered[9]:.2f}ms p95={ordered[18]:.2f}ms")
+            print(
+                f"spotlight size={size} scenario={scenario} n={len(ordered)} "
+                f"p50_ms={ordered[ceil(len(ordered) * 0.50) - 1]:.2f} "
+                f"p95_ms={ordered[ceil(len(ordered) * 0.95) - 1]:.2f}"
+            )
 
         for fuzzy, query in ((False, "SPOTBENCHTARGET"), (True, "Zqfictf")):
             statement = student_statement(query, CANDIDATE_CAP, fuzzy=fuzzy)
@@ -93,4 +106,4 @@ async def test_spotlight_mysql_synthetic_1000(conn: Connection) -> None:
             )
             plan = conn.exec_driver_sql("EXPLAIN " + sql).mappings().all()
             assert plan
-            print(f"spotlight explain fuzzy={fuzzy}: {[dict(row) for row in plan]}")
+            print(f"spotlight size={size} explain fuzzy={fuzzy}: {[dict(row) for row in plan]}")

@@ -7,9 +7,12 @@ RUN_MYSQL_TESTS=1 pytest -s -q tests/test_spotlight_mysql.py
 pytest -q tests/test_spotlight_search.py tests/test_spotlight_ranking.py
 ```
 
-Le test MySQL insère 1 000 dossiers synthétiques dans une transaction annulée
-et effectue 20 recherches par scénario, puis EXPLAIN sur le chemin matricule
-et les candidats approximatifs. Aucun nom réel. Les mesures concernent la
+Le test MySQL insère 1 000, 5 000 puis 20 000 dossiers synthétiques dans des
+transactions annulées, en lots de 1 000. À chaque taille : 50 recherches par
+scénario (matricule, faute, préfixe fréquent, nom complet dans les deux ordres),
+puis EXPLAIN sur le chemin matricule et les candidats approximatifs.
+P50 et P95 sont calculés par rang supérieur (nearest-rank). Le job Tests
+publie le rapport texte dans les logs et l’artifact spotlight-benchmark. Aucun nom réel. Les mesures concernent la
 fonction de recherche élèves, pas l'API HTTP, ni la latence réseau.
 
 Le classement est déterministe : matricule exact, nom complet, nom/prénom
@@ -26,9 +29,10 @@ enseignants dépendent de la collation SQL pour les préfixes. Les classes ne
 passent pas encore par RapidFuzz. Aucun score de rappel ni objectif p95
 production n'est déclaré atteint sans mesures.
 
-Recette restante : 5 000 et 20 000 élèves, noms fréquents, accents, homonymes,
-matricules, catégories séparées et combinées, 20 utilisateurs concurrents,
-p95 HTTP, isolation réelle entre deux bases, vérification des logs et traces.
+Recette restante : corpus réaliste avec accents et homonymes, catégories
+séparées et combinées, 20 utilisateurs concurrents, p95 HTTP et vérification
+des logs et traces. Les tests inter-établissements appartiennent à la recette
+Spotlight Integration E2E du frontend.
 
 Pour les intentions de classe, POST /admin/search accepte désormais types: ["class"].
 Les autres fournisseurs ne sont pas interrogés. Sans types, les cinq fournisseurs
