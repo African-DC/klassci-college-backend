@@ -1,27 +1,27 @@
 """Administrative search: each provider requires its own existing read permission."""
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_tenant_db, has_permission, require_any_permission
 from app.repositories.search_repository import search_classes, search_students
-from app.schemas.search import SearchResponse, SearchResult
+from app.schemas.search import SearchRequest, SearchResponse, SearchResult
 
 router = APIRouter(prefix="/admin/search", tags=["search"])
 
 
-@router.get("", response_model=SearchResponse)
+@router.post("", response_model=SearchResponse)
 async def search(
     response: Response,
-    q: str = Query(min_length=2, max_length=100),
+    data: SearchRequest,
     _: None = require_any_permission("admin:students:read", "admin:classes:read"),
     students_allowed: bool = has_permission("admin:students:read"),
     classes_allowed: bool = has_permission("admin:classes:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SearchResponse:
-    """Return at most ten results per authorized category, without totals."""
+    """Read-only search; a JSON body keeps pupil names out of URL access logs."""
     response.headers["Cache-Control"] = "private, no-store"
-    query = " ".join(q.split())
+    query = " ".join(data.q.split())
     if len(query) < 2 or not any(char.isalnum() for char in query):
         return SearchResponse(results=[])
 

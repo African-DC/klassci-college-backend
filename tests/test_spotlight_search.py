@@ -3,11 +3,12 @@
 from unittest.mock import AsyncMock, patch
 
 from fastapi import Response
+from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql
 
 from app.repositories.search_repository import prefix, student_statement
 from app.routers.search import search
-from app.schemas.search import SearchResult
+from app.schemas.search import SearchRequest, SearchResult
 
 
 def test_literal_prefix() -> None:
@@ -38,7 +39,12 @@ async def test_only_authorized_provider_is_called() -> None:
     ):
         classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
         result = await search(
-            response, q="6ème", _=None, students_allowed=False, classes_allowed=True, db=db
+            response,
+            data=SearchRequest(q="6ème"),
+            _=None,
+            students_allowed=False,
+            classes_allowed=True,
+            db=db,
         )
         students.assert_not_awaited()
         classes.assert_awaited_once_with(db, "6ème")
@@ -50,7 +56,42 @@ async def test_blank_or_wildcard_queries_do_not_hit_database() -> None:
     db = AsyncMock()
     for query in ("  ", "%%", "__"):
         result = await search(
-            Response(), q=query, _=None, students_allowed=True, classes_allowed=True, db=db
+            Response(),
+            data=SearchRequest(q=query),
+            _=None,
+            students_allowed=True,
+            classes_allowed=True,
+            db=db,
         )
         assert result.results == []
     db.execute.assert_not_awaited()
+
+
+def test_http_rejects_missing_permissions(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+    ):
+        permission.return_value = False
+        response = client.post("/admin/search", json={"q": "Kouassi"})
+        assert response.status_code == 403
+        students.assert_not_awaited()
+        classes.assert_not_awaited()
+
+
+def test_http_returns_only_allowed_category(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+    ):
+        permission.side_effect = lambda user, db, slug: slug == "admin:classes:read"
+        classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
+        response = client.post("/admin/search", json={"q": "6ème"})
+        assert response.status_code == 200
+        assert response.json() == {
+            "results": [{"type": "class", "id": 1, "label": "6ème A", "subtitle": None}]
+        }
+        students.assert_not_awaited()
+        assert response.headers["Cache-Control"] == "private, no-store"
