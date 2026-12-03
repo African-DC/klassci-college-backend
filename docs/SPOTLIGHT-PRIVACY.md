@@ -19,3 +19,10 @@ actifs de l’année courante, sous les deux droits enrollments:read et
  enrollments:validate. Année absente ou multiple : null. Pas de noms ni d’IDs,
 Cache-Control private, no-store, événements Sentry exclus. Le nombre couvre
 prospect et en_validation, pas uniquement les dossiers déjà payés.
+
+Historique administratif et agrégat d’absences : droits attendance:read ET
+admin:students:read. Les enseignants ordinaires détiennent le premier, pas le
+second. Chaque agrégat vérifie indépendamment ses droits ; null si non autorisé,
+403 si aucun agrégat autorisé. Le nombre représente les lignes d’absence en
+classe enregistrées au jour UTC/Abidjan, pas les élèves uniques ni la couverture
+des appels ; même prédicat que l’historique, sans données personnelles.

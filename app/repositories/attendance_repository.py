@@ -232,3 +232,10 @@ async def list_class_history(
         )
     ).all()
     return [(record, attendance_date) for record, attendance_date in rows], total
+
+
+async def count_class_absences(db: AsyncSession, day: date) -> int:
+    """Count recorded absences, with exactly the same filters as history."""
+    stmt = class_history_statement(status="absent", date_from=day, date_to=day)
+    count = select(func.count()).select_from(stmt.subquery())
+    return int((await db.execute(count)).scalar_one())

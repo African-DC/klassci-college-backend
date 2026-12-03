@@ -25,7 +25,7 @@ def test_suggestions_require_both_permissions(client: TestClient) -> None:
             count.return_value = expected
             response = client.get("/admin/search/suggestions")
             assert response.status_code == 200
-            assert response.json() == {"enrollment_review_count": expected}
+            assert response.json() == {"enrollment_review_count": expected, "attendance_absent_count": None}
             assert response.headers["Cache-Control"] == "private, no-store"
 
 
@@ -55,3 +55,30 @@ async def test_review_count_reuses_cohort_and_excludes_archived_records() -> Non
     assert "'prospect'" in sql and "'en_validation'" in sql
     assert "enrollments.archived_at is null" in sql
     assert "students.archived_at is null" in sql
+
+
+def test_suggestions_resolve_each_aggregate_independently(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch(
+            "app.routers.search.count_current_review_enrollments", new_callable=AsyncMock
+        ) as review,
+        patch("app.routers.search.count_class_absences", new_callable=AsyncMock) as absences,
+    ):
+        permission.return_value = {"attendance:read"}
+        assert client.get("/admin/search/suggestions").status_code == 403
+        absences.assert_not_awaited()
+        review.assert_not_awaited()
+        permission.return_value = {"attendance:read", "admin:students:read"}
+        absences.return_value = 0
+        response = client.get("/admin/search/suggestions")
+        assert response.status_code == 200
+        assert response.json() == {"enrollment_review_count": None, "attendance_absent_count": 0}
+        absences.assert_awaited_once()
+        review.assert_not_awaited()
+        permission.return_value.update({"enrollments:read", "enrollments:validate"})
+        absences.return_value = 7
+        review.return_value = 12
+        response = client.get("/admin/search/suggestions")
+        assert response.json() == {"enrollment_review_count": 12, "attendance_absent_count": 7}
+        review.assert_awaited_once()

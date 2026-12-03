@@ -5,7 +5,9 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import dependencies
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_permission
+from app.core.exceptions import PermissionDeniedError
 from app.schemas.attendance import (
     AttendanceHistoryResponse,
     ClassAttendanceStats,
@@ -96,10 +98,14 @@ async def get_class_history(
     date_to: date | None = Query(None),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
-    _: None = require_permission("attendance:read"),
+    current_user: TokenData = Depends(get_current_user),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> AttendanceHistoryResponse:
     """Administrative class attendance history, paginated and tenant-scoped."""
+    required = ("attendance:read", "admin:students:read")
+    granted = await dependencies.resolve_permissions(current_user, db, required)
+    if not set(required).issubset(granted):
+        raise PermissionDeniedError(" et ".join(required))
     response.headers["Cache-Control"] = "private, no-store"
     return await attendance_service.get_class_history(
         db,
