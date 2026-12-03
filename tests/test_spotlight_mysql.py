@@ -113,7 +113,6 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
             assert plan
             print(f"spotlight size={size} explain fuzzy={fuzzy}: {[dict(row) for row in plan]}")
 
-
         statement = student_single_word_statement("Zzbench", CANDIDATE_CAP)
         sql = str(
             statement.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True})

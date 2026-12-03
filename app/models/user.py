@@ -173,7 +173,9 @@ class Student(Base, TimestampMixin, ArchivableMixin):
     __tablename__ = "students"
     __table_args__ = (
         Index("ix_students_spotlight_last", "archived_at", "last_name_key", "first_name_key", "id"),
-        Index("ix_students_spotlight_first", "archived_at", "first_name_key", "last_name_key", "id"),
+        Index(
+            "ix_students_spotlight_first", "archived_at", "first_name_key", "last_name_key", "id"
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

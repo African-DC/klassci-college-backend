@@ -86,7 +86,9 @@ async def test_common_prefix_does_not_crowd_out_exact_names_or_matricule() -> No
                     Student(id=101, first_name="Jean", last_name="Kouamé"),
                     Student(id=102, first_name="Kouamé", last_name="Yao"),
                     Student(id=103, first_name="Kouamé", last_name="Kouamé"),
-                    Student(id=104, first_name="Paul", last_name="Zadi", enrollment_number="KOUAME"),
+                    Student(
+                        id=104, first_name="Paul", last_name="Zadi", enrollment_number="KOUAME"
+                    ),
                     Student(
                         id=105,
                         first_name="A",
