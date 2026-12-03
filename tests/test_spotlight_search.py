@@ -6,7 +6,13 @@ from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql
 
-from app.repositories.search_repository import prefix, student_statement
+from app.models.user import Parent, TeacherProfile
+from app.repositories.search_repository import (
+    enrollment_statement,
+    person_statement,
+    prefix,
+    student_statement,
+)
 from app.routers.search import search
 from app.schemas.search import SearchRequest, SearchResult
 
@@ -44,6 +50,9 @@ async def test_only_authorized_provider_is_called() -> None:
             _=None,
             students_allowed=False,
             classes_allowed=True,
+            teachers_allowed=False,
+            parents_allowed=False,
+            enrollments_allowed=False,
             db=db,
         )
         students.assert_not_awaited()
@@ -61,6 +70,9 @@ async def test_blank_or_wildcard_queries_do_not_hit_database() -> None:
             _=None,
             students_allowed=True,
             classes_allowed=True,
+            teachers_allowed=False,
+            parents_allowed=False,
+            enrollments_allowed=False,
             db=db,
         )
         assert result.results == []
@@ -95,3 +107,44 @@ def test_http_returns_only_allowed_category(client: TestClient) -> None:
         }
         students.assert_not_awaited()
         assert response.headers["Cache-Control"] == "private, no-store"
+
+
+def test_new_queries_project_only_authorized_directory_fields() -> None:
+    for model in (TeacherProfile, Parent):
+        sql = str(
+            person_statement(model, "Kouassi Jean").compile(
+                dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}
+            )
+        ).lower()
+        assert "archived_at is null" in sql
+        assert "limit 4" in sql
+        assert "phone" not in sql
+        assert "email" not in sql
+    sql = str(
+        enrollment_statement("Kouassi").compile(
+            dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    ).lower()
+    assert "students.archived_at is null" in sql
+    assert "enrollments.archived_at is null" in sql
+    assert "academic_years.is_current" in sql
+    assert "limit 4" in sql
+    assert "payments" not in sql
+
+
+def test_http_teacher_permission_does_not_unlock_other_providers(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+        patch("app.routers.search.search_teachers", new_callable=AsyncMock) as teachers,
+        patch("app.routers.search.search_parents", new_callable=AsyncMock) as parents,
+        patch("app.routers.search.search_enrollments", new_callable=AsyncMock) as enrollments,
+    ):
+        permission.side_effect = lambda user, db, slug: slug == "admin:teachers:read"
+        teachers.return_value = [SearchResult(type="teacher", id=1, label="Kouassi Jean")]
+        response = client.post("/admin/search", json={"q": "Kouassi"})
+        assert response.status_code == 200
+        assert [row["type"] for row in response.json()["results"]] == ["teacher"]
+        for denied in (students, classes, parents, enrollments):
+            denied.assert_not_awaited()

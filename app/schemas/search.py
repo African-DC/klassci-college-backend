@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class SearchResult(BaseModel):
-    type: Literal["student", "class"]
+    type: Literal["student", "class", "teacher", "parent", "enrollment"]
     id: int
     label: str
     subtitle: str | None = None
