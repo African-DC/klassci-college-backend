@@ -44,3 +44,4 @@ class SpotlightSuggestions(BaseModel):
     enrollment_review_count: int | None = Field(default=None, ge=0, le=9007199254740991)
     attendance_absent_count: int | None = Field(default=None, ge=0, le=9007199254740991)
     pending_evaluation_count: int | None = Field(default=None, ge=0, le=9007199254740991)
+    unpaid_fee_line_count: int | None = Field(default=None, ge=0, le=9007199254740991)

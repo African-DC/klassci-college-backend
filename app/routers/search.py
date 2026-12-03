@@ -32,6 +32,7 @@ from app.schemas.search import (
     SearchResult,
     SpotlightSuggestions,
 )
+from app.services.fee_category_ledger import count_current_unpaid_fee_lines
 
 router = APIRouter(prefix="/admin/search", tags=["search"])
 
@@ -104,13 +105,15 @@ async def suggestions(
     review_required = ("enrollments:read", "enrollments:validate")
     absence_required = ("attendance:read", "admin:students:read")
     grades_required = ("grades:read", "grades:write", "admin:students:read")
+    finance_required = ("payments:read", "payments:read:all")
     granted = await dependencies.resolve_permissions(
-        current_user, db, review_required + absence_required + grades_required
+        current_user, db, review_required + absence_required + grades_required + finance_required
     )
     can_review = set(review_required).issubset(granted)
     can_read_absences = set(absence_required).issubset(granted)
     can_read_grades = set(grades_required).issubset(granted)
-    if not (can_review or can_read_absences or can_read_grades):
+    can_read_finance = set(finance_required).issubset(granted)
+    if not (can_review or can_read_absences or can_read_grades or can_read_finance):
         raise PermissionDeniedError("Spotlight suggestions")
     response.headers["Cache-Control"] = "private, no-store"
     result = SpotlightSuggestions()
@@ -121,4 +124,6 @@ async def suggestions(
         result.attendance_absent_count = await count_class_absences(db, datetime.now(UTC).date())
     if can_read_grades:
         result.pending_evaluation_count = await count_current_pending_evaluations(db)
+    if can_read_finance:
+        result.unpaid_fee_line_count = await count_current_unpaid_fee_lines(db)
     return result

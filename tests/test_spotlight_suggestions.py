@@ -7,6 +7,7 @@ from sqlalchemy.dialects import mysql
 
 from app.repositories.enrollment_repository import count_current_review_enrollments
 from app.repositories.grades_repository import count_current_pending_evaluations
+from app.services.fee_category_ledger import count_current_unpaid_fee_lines
 
 
 def test_suggestions_require_both_permissions(client: TestClient) -> None:
@@ -30,6 +31,7 @@ def test_suggestions_require_both_permissions(client: TestClient) -> None:
                 "enrollment_review_count": expected,
                 "attendance_absent_count": None,
                 "pending_evaluation_count": None,
+                "unpaid_fee_line_count": None,
             }
             assert response.headers["Cache-Control"] == "private, no-store"
 
@@ -82,6 +84,7 @@ def test_suggestions_resolve_each_aggregate_independently(client: TestClient) ->
             "enrollment_review_count": None,
             "attendance_absent_count": 0,
             "pending_evaluation_count": None,
+            "unpaid_fee_line_count": None,
         }
         absences.assert_awaited_once()
         review.assert_not_awaited()
@@ -93,6 +96,7 @@ def test_suggestions_resolve_each_aggregate_independently(client: TestClient) ->
             "enrollment_review_count": 12,
             "attendance_absent_count": 7,
             "pending_evaluation_count": None,
+            "unpaid_fee_line_count": None,
         }
         review.assert_awaited_once()
 
@@ -116,6 +120,7 @@ def test_grade_suggestions_require_administrative_scope(client: TestClient) -> N
                 "enrollment_review_count": None,
                 "attendance_absent_count": None,
                 "pending_evaluation_count": expected,
+                "unpaid_fee_line_count": None,
             }
 
 
@@ -147,3 +152,55 @@ async def test_pending_evaluations_count_once_and_only_actionable_grades() -> No
     assert "'pending'" in sql and "'retake_allowed'" in sql
     assert "'absent'" not in sql and "'entered'" not in sql
     assert "students.archived_at is null" in sql
+
+
+def test_finance_suggestions_require_consolidated_read(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch(
+            "app.routers.search.count_current_unpaid_fee_lines", new_callable=AsyncMock
+        ) as count,
+    ):
+        for granted in ({"payments:read"}, {"payments:read:all"}):
+            permission.return_value = granted
+            assert client.get("/admin/search/suggestions").status_code == 403
+        count.assert_not_awaited()
+        permission.return_value = {"payments:read", "payments:read:all"}
+        for expected in (2, 0, None):
+            count.return_value = expected
+            response = client.get("/admin/search/suggestions")
+            assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "private, no-store"
+            assert response.json() == {
+                "enrollment_review_count": None,
+                "attendance_absent_count": None,
+                "pending_evaluation_count": None,
+                "unpaid_fee_line_count": expected,
+            }
+
+
+async def test_unpaid_fee_lines_unknown_year() -> None:
+    for years in ([], [1, 2]):
+        db = AsyncMock()
+        year_result = MagicMock()
+        year_result.scalars.return_value.all.return_value = years
+        db.execute.return_value = year_result
+        assert await count_current_unpaid_fee_lines(db) is None
+        db.execute.assert_awaited_once()
+
+
+async def test_unpaid_fee_lines_reuse_ledger_bucket() -> None:
+    db = AsyncMock()
+    year_result = MagicMock()
+    year_result.scalars.return_value.all.return_value = [7]
+    count_result = MagicMock()
+    count_result.scalar_one.return_value = 2
+    db.execute.side_effect = [year_result, count_result]
+    assert await count_current_unpaid_fee_lines(db) == 2
+    assert db.execute.await_count == 2
+    stmt = db.execute.await_args_list[1].args[0]
+    sql = str(stmt.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "count(enrollment_fees.id)" in sql.lower()
+    assert "enrollments.academic_year_id = 7" in sql
+    assert "enrollments.status NOT IN" in sql
+    assert "enrollment_fees.status IN ('pending', 'partial')" in sql

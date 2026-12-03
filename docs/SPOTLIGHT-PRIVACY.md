@@ -34,3 +34,8 @@ absence avec zéro définitif, une note entered ou une évaluation sans note ne
 suffit pas. Année absente/ambiguë : null. Aucune note, ID ni nom transmis.
 Ce chiffre n’est pas le total de l’onglet À saisir, dont la règle de progression
 est plus large ; le libellé précise le périmètre. Aucun nouvel endpoint.
+
+Le compteur financier exige payments:read ET payments:read:all. Il compte les
+lignes du seau impayes (pending/partial) des inscriptions non clôturées de
+l’année courante, comme le point par catégorie, sans montant ni identifiant.
+Une année absente ou ambiguë donne null. Aucun compteur pour caisse cloisonnée.
