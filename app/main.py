@@ -58,8 +58,8 @@ from app.routers.reports import router as reports_router
 from app.routers.retakes import missed_evaluations_router
 from app.routers.retakes import router as retakes_router
 from app.routers.schedule_events import router as schedule_events_router
-from app.routers.search import router as search_router
 from app.routers.school_life_documents import router as school_life_documents_router
+from app.routers.search import router as search_router
 from app.routers.student_documents import router as student_documents_router
 from app.routers.student_portal import router as student_portal_router
 from app.routers.summons import router as summons_router
