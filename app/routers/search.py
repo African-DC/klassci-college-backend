@@ -14,6 +14,7 @@ from app.core.dependencies import (
 from app.core.exceptions import PermissionDeniedError
 from app.repositories.attendance_repository import count_class_absences
 from app.repositories.enrollment_repository import count_current_review_enrollments
+from app.repositories.grades_repository import count_current_pending_evaluations
 from app.repositories.search_preview_repository import load_preview
 from app.repositories.search_repository import (
     search_classes,
@@ -102,12 +103,14 @@ async def suggestions(
     """Small, tenant-local task aggregate with no student records."""
     review_required = ("enrollments:read", "enrollments:validate")
     absence_required = ("attendance:read", "admin:students:read")
+    grades_required = ("grades:read", "grades:write", "admin:students:read")
     granted = await dependencies.resolve_permissions(
-        current_user, db, review_required + absence_required
+        current_user, db, review_required + absence_required + grades_required
     )
     can_review = set(review_required).issubset(granted)
     can_read_absences = set(absence_required).issubset(granted)
-    if not (can_review or can_read_absences):
+    can_read_grades = set(grades_required).issubset(granted)
+    if not (can_review or can_read_absences or can_read_grades):
         raise PermissionDeniedError("Spotlight suggestions")
     response.headers["Cache-Control"] = "private, no-store"
     result = SpotlightSuggestions()
@@ -116,4 +119,6 @@ async def suggestions(
     if can_read_absences:
         # Abidjan is UTC year-round, consistent with the attendance history filter.
         result.attendance_absent_count = await count_class_absences(db, datetime.now(UTC).date())
+    if can_read_grades:
+        result.pending_evaluation_count = await count_current_pending_evaluations(db)
     return result

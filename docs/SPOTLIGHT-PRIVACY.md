@@ -26,3 +26,11 @@ second. Chaque agrégat vérifie indépendamment ses droits ; null si non autori
 403 si aucun agrégat autorisé. Le nombre représente les lignes d’absence en
 classe enregistrées au jour UTC/Abidjan, pas les élèves uniques ni la couverture
 des appels ; même prédicat que l’historique, sans données personnelles.
+
+Lot 24 : pending_evaluation_count requiert grades:read, grades:write et
+admin:students:read. Une évaluation de l’année courante compte une seule fois
+si au moins une note d’élève non archivé est pending ou retake_allowed. Une
+absence avec zéro définitif, une note entered ou une évaluation sans note ne
+suffit pas. Année absente/ambiguë : null. Aucune note, ID ni nom transmis.
+Ce chiffre n’est pas le total de l’onglet À saisir, dont la règle de progression
+est plus large ; le libellé précise le périmètre. Aucun nouvel endpoint.

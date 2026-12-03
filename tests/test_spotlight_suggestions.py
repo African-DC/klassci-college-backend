@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql
 
 from app.repositories.enrollment_repository import count_current_review_enrollments
+from app.repositories.grades_repository import count_current_pending_evaluations
 
 
 def test_suggestions_require_both_permissions(client: TestClient) -> None:
@@ -28,6 +29,7 @@ def test_suggestions_require_both_permissions(client: TestClient) -> None:
             assert response.json() == {
                 "enrollment_review_count": expected,
                 "attendance_absent_count": None,
+                "pending_evaluation_count": None,
             }
             assert response.headers["Cache-Control"] == "private, no-store"
 
@@ -76,12 +78,72 @@ def test_suggestions_resolve_each_aggregate_independently(client: TestClient) ->
         absences.return_value = 0
         response = client.get("/admin/search/suggestions")
         assert response.status_code == 200
-        assert response.json() == {"enrollment_review_count": None, "attendance_absent_count": 0}
+        assert response.json() == {
+            "enrollment_review_count": None,
+            "attendance_absent_count": 0,
+            "pending_evaluation_count": None,
+        }
         absences.assert_awaited_once()
         review.assert_not_awaited()
         permission.return_value.update({"enrollments:read", "enrollments:validate"})
         absences.return_value = 7
         review.return_value = 12
         response = client.get("/admin/search/suggestions")
-        assert response.json() == {"enrollment_review_count": 12, "attendance_absent_count": 7}
+        assert response.json() == {
+            "enrollment_review_count": 12,
+            "attendance_absent_count": 7,
+            "pending_evaluation_count": None,
+        }
         review.assert_awaited_once()
+
+
+def test_grade_suggestions_require_administrative_scope(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch(
+            "app.routers.search.count_current_pending_evaluations", new_callable=AsyncMock
+        ) as count,
+    ):
+        permission.return_value = {"grades:read", "grades:write"}
+        assert client.get("/admin/search/suggestions").status_code == 403
+        count.assert_not_awaited()
+        permission.return_value.add("admin:students:read")
+        for expected in (4, 0, None):
+            count.return_value = expected
+            response = client.get("/admin/search/suggestions")
+            assert response.status_code == 200
+            assert response.json() == {
+                "enrollment_review_count": None,
+                "attendance_absent_count": None,
+                "pending_evaluation_count": expected,
+            }
+
+
+async def test_pending_evaluations_unknown_year() -> None:
+    for years in ([], [1, 2]):
+        db = AsyncMock()
+        year_result = MagicMock()
+        year_result.scalars.return_value.all.return_value = years
+        db.execute.return_value = year_result
+        assert await count_current_pending_evaluations(db) is None
+        db.execute.assert_awaited_once()
+
+
+async def test_pending_evaluations_count_once_and_only_actionable_grades() -> None:
+    db = AsyncMock()
+    year_result = MagicMock()
+    year_result.scalars.return_value.all.return_value = [7]
+    count_result = MagicMock()
+    count_result.scalar_one.return_value = 3
+    db.execute.side_effect = [year_result, count_result]
+    assert await count_current_pending_evaluations(db) == 3
+    assert db.execute.await_count == 2
+    stmt = db.execute.await_args_list[1].args[0]
+    sql = str(stmt.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True})).lower()
+    assert "count(evaluations.id)" in sql
+    assert "evaluations.academic_year_id = 7" in sql
+    assert "exists" in sql
+    assert "grades.evaluation_id = evaluations.id" in sql
+    assert "'pending'" in sql and "'retake_allowed'" in sql
+    assert "'absent'" not in sql and "'entered'" not in sql
+    assert "students.archived_at is null" in sql
