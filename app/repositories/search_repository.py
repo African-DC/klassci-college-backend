@@ -48,12 +48,25 @@ def student_predicates(query: str):
     return or_(*predicates)
 
 
+def student_exact_name_order(query: str):
+    key = compact(query)
+    words = normalize(query).split()
+    full_names = []
+    for split in range(1, len(words)):
+        left, right = "".join(words[:split]), "".join(words[split:])
+        full_names.extend(
+            [
+                and_(Student.last_name_key == left, Student.first_name_key == right),
+                and_(Student.first_name_key == left, Student.last_name_key == right),
+            ]
+        )
+    single_name = or_(Student.first_name_key == key, Student.last_name_key == key)
+    return case((or_(*full_names) if full_names else false(), 0), (single_name, 1), else_=2)
+
+
 def student_statement(query: str, limit: int, *, fuzzy: bool = False):
     exact = case((Student.enrollment_number == query, 0), else_=1)
-    key = compact(query)
-    name_exact = case(
-        (or_(Student.first_name_key == key, Student.last_name_key == key), 0), else_=1
-    )
+    name_exact = student_exact_name_order(query)
     condition = (
         anchor_predicates(Student.first_name_key, Student.last_name_key, query, compact_keys=True)
         if fuzzy
@@ -120,9 +133,7 @@ async def search_classes(db: AsyncSession, query: str) -> list[SearchResult]:
     return [SearchResult(type="class", id=row.id, label=row.name) for row in rows]
 
 
-def person_statement(
-    model: type[Parent] | type[TeacherProfile], query: str, *, fuzzy: bool = False
-):
+def person_statement(model: type[Parent] | type[TeacherProfile], query: str, *, fuzzy: bool = False):
     """Use indexed name prefixes and MySQL's existing name collation."""
     words = query.split()
     predicates = [
@@ -212,6 +223,7 @@ def enrollment_statement(query: str, *, fuzzy: bool = False):
         )
         .order_by(
             case((Student.enrollment_number == query, 0), else_=1),
+            student_exact_name_order(query),
             Student.last_name_key,
             Student.first_name_key,
             Enrollment.id,

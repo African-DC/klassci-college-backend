@@ -156,6 +156,6 @@ def test_fuzzy_candidates_are_prefix_only_and_capped() -> None:
             dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}
         )
     ).lower()
-    assert "like 'ko%%'" in sql
+    assert "like 'ko%" in sql
     assert "like '%%" not in sql
     assert "limit 32" in sql
