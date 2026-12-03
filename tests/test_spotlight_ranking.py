@@ -38,7 +38,9 @@ async def test_real_search_handles_typo_exact_id_and_archive() -> None:
         async with async_sessionmaker(engine, expire_on_commit=False)() as db:
             db.add_all(
                 [
-                    Student(id=1, first_name="Marie", last_name="KOUASSI", enrollment_number="SP01"),
+                    Student(
+                        id=1, first_name="Marie", last_name="KOUASSI", enrollment_number="SP01"
+                    ),
                     Student(id=2, first_name="Jean", last_name="KOUASSI", enrollment_number="SP02"),
                     Student(
                         id=3,

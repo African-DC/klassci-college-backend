@@ -8,6 +8,7 @@ from app.models.academic import AcademicYear, Class
 from app.models.enrollment import Enrollment
 from app.models.user import Parent, Student, TeacherProfile
 from app.schemas.search import SearchResult
+from app.services.search_class_aliases import class_prefixes
 from app.services.search_ranking import candidate_anchors, rank_matches
 
 MAX_PER_PROVIDER = 4
@@ -122,18 +123,28 @@ async def search_students(db: AsyncSession, query: str) -> list[SearchResult]:
     ]
 
 
-async def search_classes(db: AsyncSession, query: str) -> list[SearchResult]:
-    stmt = (
+def class_statement(query: str):
+    variants = class_prefixes(query)
+    return (
         select(Class.id, Class.name)
-        .where(Class.name.like(prefix(query), escape="!"))
-        .order_by(case((Class.name == query, 0), else_=1), Class.name, Class.id)
+        .where(or_(*(Class.name.like(prefix(value), escape="!") for value in variants)))
+        .order_by(
+            case((Class.name == query, 0), (Class.name.in_(variants), 1), else_=2),
+            Class.name,
+            Class.id,
+        )
         .limit(MAX_PER_PROVIDER)
     )
-    rows = (await db.execute(stmt)).all()
+
+
+async def search_classes(db: AsyncSession, query: str) -> list[SearchResult]:
+    rows = (await db.execute(class_statement(query))).all()
     return [SearchResult(type="class", id=row.id, label=row.name) for row in rows]
 
 
-def person_statement(model: type[Parent] | type[TeacherProfile], query: str, *, fuzzy: bool = False):
+def person_statement(
+    model: type[Parent] | type[TeacherProfile], query: str, *, fuzzy: bool = False
+):
     """Use indexed name prefixes and MySQL's existing name collation."""
     words = query.split()
     predicates = [
