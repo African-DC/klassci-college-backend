@@ -6,6 +6,7 @@ from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql
 
+from app.core.dependencies import TokenData, resolve_permissions
 from app.models.user import Parent, TeacherProfile
 from app.repositories.search_repository import (
     enrollment_statement,
@@ -42,17 +43,14 @@ async def test_only_authorized_provider_is_called() -> None:
     with (
         patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
         patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
     ):
+        permission.return_value = {"admin:classes:read"}
         classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
         result = await search(
             response,
             data=SearchRequest(q="6ème"),
-            _=None,
-            students_allowed=False,
-            classes_allowed=True,
-            teachers_allowed=False,
-            parents_allowed=False,
-            enrollments_allowed=False,
+            current_user=TokenData(1, "local", "test@example.test"),
             db=db,
         )
         students.assert_not_awaited()
@@ -63,29 +61,26 @@ async def test_only_authorized_provider_is_called() -> None:
 
 async def test_blank_or_wildcard_queries_do_not_hit_database() -> None:
     db = AsyncMock()
-    for query in ("  ", "%%", "__"):
-        result = await search(
-            Response(),
-            data=SearchRequest(q=query),
-            _=None,
-            students_allowed=True,
-            classes_allowed=True,
-            teachers_allowed=False,
-            parents_allowed=False,
-            enrollments_allowed=False,
-            db=db,
-        )
-        assert result.results == []
+    with patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission:
+        permission.return_value = {"admin:students:read"}
+        for query in ("  ", "%%", "__"):
+            result = await search(
+                Response(),
+                data=SearchRequest(q=query),
+                current_user=TokenData(1, "local", "test@example.test"),
+                db=db,
+            )
+            assert result.results == []
     db.execute.assert_not_awaited()
 
 
 def test_http_rejects_missing_permissions(client: TestClient) -> None:
     with (
-        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
         patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
         patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
     ):
-        permission.return_value = False
+        permission.return_value = set()
         response = client.post("/admin/search", json={"q": "Kouassi"})
         assert response.status_code == 403
         students.assert_not_awaited()
@@ -94,11 +89,11 @@ def test_http_rejects_missing_permissions(client: TestClient) -> None:
 
 def test_http_returns_only_allowed_category(client: TestClient) -> None:
     with (
-        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
         patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
         patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
     ):
-        permission.side_effect = lambda user, db, slug: slug == "admin:classes:read"
+        permission.return_value = {"admin:classes:read"}
         classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
         response = client.post("/admin/search", json={"q": "6ème"})
         assert response.status_code == 200
@@ -134,14 +129,14 @@ def test_new_queries_project_only_authorized_directory_fields() -> None:
 
 def test_http_teacher_permission_does_not_unlock_other_providers(client: TestClient) -> None:
     with (
-        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
         patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
         patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
         patch("app.routers.search.search_teachers", new_callable=AsyncMock) as teachers,
         patch("app.routers.search.search_parents", new_callable=AsyncMock) as parents,
         patch("app.routers.search.search_enrollments", new_callable=AsyncMock) as enrollments,
     ):
-        permission.side_effect = lambda user, db, slug: slug == "admin:teachers:read"
+        permission.return_value = {"admin:teachers:read"}
         teachers.return_value = [SearchResult(type="teacher", id=1, label="Kouassi Jean")]
         response = client.post("/admin/search", json={"q": "Kouassi"})
         assert response.status_code == 200
@@ -163,30 +158,31 @@ def test_fuzzy_candidates_are_prefix_only_and_capped() -> None:
 
 def test_class_only_search_skips_unrequested_providers(client: TestClient) -> None:
     with (
-        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
         patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
         patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
         patch("app.routers.search.search_teachers", new_callable=AsyncMock) as teachers,
         patch("app.routers.search.search_parents", new_callable=AsyncMock) as parents,
         patch("app.routers.search.search_enrollments", new_callable=AsyncMock) as enrollments,
     ):
-        permission.return_value = True
+        permission.return_value = {"admin:students:read", "admin:classes:read", "admin:teachers:read", "admin:parents:read", "enrollments:read"}
         classes.return_value = [SearchResult(type="class", id=1, label="6ème A")]
         response = client.post("/admin/search", json={"q": "6e A", "types": ["class"]})
         assert response.status_code == 200
         assert [row["type"] for row in response.json()["results"]] == ["class"]
         classes.assert_awaited_once()
+        permission.assert_awaited_once()
         for unrequested in (students, teachers, parents, enrollments):
             unrequested.assert_not_awaited()
 
 
 def test_requested_type_cannot_grant_permission(client: TestClient) -> None:
     with (
-        patch("app.core.dependencies.resolve_permission", new_callable=AsyncMock) as permission,
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
         patch("app.routers.search.search_students", new_callable=AsyncMock) as students,
         patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
     ):
-        permission.side_effect = lambda user, db, slug: slug == "admin:students:read"
+        permission.return_value = {"admin:students:read"}
         response = client.post("/admin/search", json={"q": "6e A", "types": ["class"]})
         assert response.status_code == 200
         assert response.json() == {"results": []}
@@ -195,3 +191,34 @@ def test_requested_type_cannot_grant_permission(client: TestClient) -> None:
         for types in ([], ["payment"], ["class"] * 6):
             response = client.post("/admin/search", json={"q": "6e A", "types": types})
             assert response.status_code == 422
+
+
+async def test_bulk_permissions_use_one_fresh_read_and_intersect_slugs() -> None:
+    db = AsyncMock()
+    user = TokenData(1, "local", "test@example.test")
+    slugs = ("admin:students:read", "admin:classes:read")
+    with patch(
+        "app.repositories.permission_repository.list_user_permissions", new_callable=AsyncMock
+    ) as permissions:
+        permissions.side_effect = [
+            ["admin:students:read", "payments:read"],
+            ["admin:classes:read"],
+        ]
+        assert await resolve_permissions(user, db, slugs) == {"admin:students:read"}
+        permissions.assert_awaited_once_with(db, 1)
+        assert await resolve_permissions(user, db, slugs) == {"admin:classes:read"}
+        assert permissions.await_count == 2
+
+
+async def test_bulk_pat_permissions_do_not_inherit_owner_permissions() -> None:
+    db = AsyncMock()
+    user = TokenData(
+        1, "local", "test@example.test", auth_method="pat", pat_scopes=["admin:classes:read"]
+    )
+    with patch(
+        "app.repositories.permission_repository.list_user_permissions", new_callable=AsyncMock
+    ) as permissions:
+        assert await resolve_permissions(
+            user, db, ("admin:classes:read", "admin:students:read")
+        ) == {"admin:classes:read"}
+        permissions.assert_not_awaited()

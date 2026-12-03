@@ -204,6 +204,27 @@ async def resolve_permission(
     return bool(await check_user_permission(db, current_user.user_id, permission_slug))
 
 
+async def resolve_permissions(
+    current_user: TokenData, db: AsyncSession, permission_slugs: tuple[str, ...]
+) -> set[str]:
+    """Resolve a bounded group in one read, without caching across requests.
+
+    Same role/permission joins as resolve_permission; PATs keep their scope
+    matching semantics, never inherit the owner's wider database permissions.
+    """
+    if current_user.auth_method == "pat":
+        from app.services.pat_service import scope_matches
+
+        return {
+            slug for slug in permission_slugs if scope_matches(current_user.pat_scopes, slug)
+        }
+
+    from app.repositories.permission_repository import list_user_permissions
+
+    granted = await list_user_permissions(db, current_user.user_id)
+    return set(permission_slugs).intersection(granted)
+
+
 def require_any_permission(*permission_slugs: str) -> Any:
     """Dépendance qui laisse passer qui détient AU MOINS UN de ces droits.
 

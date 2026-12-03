@@ -37,3 +37,11 @@ Spotlight Integration E2E du frontend.
 Pour les intentions de classe, POST /admin/search accepte désormais types: ["class"].
 Les autres fournisseurs ne sont pas interrogés. Sans types, les cinq fournisseurs
 autorisés restent disponibles. Le filtre ne confère aucun droit.
+
+Baseline HTTP (frontend run 47114971018, backend 5500a66, 20 clients, 20k élèves) :
+500/500 requêtes réussies. P95 matricule 161,78 ms ; faute 303,60 ms ; préfixe
+298,04 ms ; classe 149,26 ms ; toutes catégories 364,74 ms. Objectif 200 ms
+atteint pour deux scénarios sur cinq. La nouvelle résolution groupée des droits
+remplace jusqu’à dix lectures par une seule lecture de la matrice par requête
+JWT ; aucun cache partagé, PAT inchangés. Rejouer la recette avant de conclure
+à un gain. Les lectures de fournisseurs restent séquentielles.
