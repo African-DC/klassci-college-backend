@@ -18,7 +18,12 @@ from sqlalchemy.orm import Session
 
 from app.core.names import compact
 from app.models.user import Student
-from app.repositories.search_repository import CANDIDATE_CAP, search_students, student_statement
+from app.repositories.search_repository import (
+    CANDIDATE_CAP,
+    search_students,
+    student_single_word_statement,
+    student_statement,
+)
 
 URL = os.environ.get("DATABASE_URL", "")
 REQUESTED = os.environ.get("CI") == "true" or os.environ.get("RUN_MYSQL_TESTS") == "1"
@@ -107,3 +112,13 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
             plan = conn.exec_driver_sql("EXPLAIN " + sql).mappings().all()
             assert plan
             print(f"spotlight size={size} explain fuzzy={fuzzy}: {[dict(row) for row in plan]}")
+
+
+        statement = student_single_word_statement("Zzbench", CANDIDATE_CAP)
+        sql = str(
+            statement.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True})
+        )
+        plan = conn.exec_driver_sql("EXPLAIN " + sql).mappings().all()
+        assert plan
+        assert "union all" in sql.lower()
+        print(f"spotlight size={size} explain prefix branches: {[dict(row) for row in plan]}")

@@ -64,3 +64,44 @@ async def test_real_search_handles_typo_exact_id_and_archive() -> None:
             assert await search_students(db, "Zzzzz") == []
     finally:
         await engine.dispose()
+
+
+async def test_common_prefix_does_not_crowd_out_exact_names_or_matricule() -> None:
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            db.add_all(
+                [
+                    Student(
+                        id=i,
+                        first_name="Marie",
+                        last_name=f"Kouame{i:03d}",
+                        enrollment_number=f"TEST{i:03d}",
+                    )
+                    for i in range(1, 81)
+                ]
+                + [
+                    Student(id=101, first_name="Jean", last_name="Kouamé"),
+                    Student(id=102, first_name="Kouamé", last_name="Yao"),
+                    Student(id=103, first_name="Kouamé", last_name="Kouamé"),
+                    Student(id=104, first_name="Paul", last_name="Zadi", enrollment_number="KOUAME"),
+                    Student(
+                        id=105,
+                        first_name="A",
+                        last_name="Kouamé",
+                        archived_at=datetime(2026, 1, 1),
+                    ),
+                ]
+            )
+            await db.commit()
+            matches = await search_students(db, "kouamé")
+            assert matches[0].id in (101, 103, 102)
+            assert {row.id for row in matches[:3]} == {101, 102, 103}
+            assert len({row.id for row in matches}) == len(matches) == 4
+            exact = await search_students(db, "KOUAME")
+            assert exact[0].id == 104
+            assert {row.id for row in exact[1:]} == {101, 102, 103}
+    finally:
+        await engine.dispose()

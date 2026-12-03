@@ -45,3 +45,15 @@ atteint pour deux scénarios sur cinq. La nouvelle résolution groupée des droi
 remplace jusqu’à dix lectures par une seule lecture de la matrice par requête
 JWT ; aucun cache partagé, PAT inchangés. Rejouer la recette avant de conclure
 à un gain. Les lectures de fournisseurs restent séquentielles.
+
+Lot 20 : P95 HTTP préfixe 448,20 puis 423,91 ms après regroupement RBAC.
+Le chemin élèves à un mot normalisé sépare le matricule exact, les noms/prénoms
+exacts et leurs préfixes dans cinq sous-requêtes bornées (UNION ALL, un aller-retour
+SQL). Au plus 129 lignes avant dédoublonnage et classement, quatre résultats
+finaux. Les noms exacts ne sont pas évincés par un préfixe populaire. Les index
+composés actifs/nom/prénom/id et actifs/prénom/nom/id sont créés par la migration
+0093, réversible. Le chemin multi-mots et fuzzy reste inchangé. Le tri d'un
+préfixe prénom peut encore nécessiter un filesort ; aucun gain chiffré sans
+recette. EXPLAIN du nouveau chemin et régression homonymes ajoutés.
+Migration par tenant : sauvegardes vérifiées, migrate_all head avant backend,
+worker et beat ; vérifier chaque base. Les anciens index restent en place.

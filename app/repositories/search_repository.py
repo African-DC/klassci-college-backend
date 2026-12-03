@@ -1,6 +1,6 @@
 """Bounded search over existing tenant-local indexes."""
 
-from sqlalchemy import and_, case, false, or_, select
+from sqlalchemy import and_, case, false, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.names import compact, normalize
@@ -81,6 +81,33 @@ def student_statement(query: str, limit: int, *, fuzzy: bool = False):
     )
 
 
+def student_single_word_statement(query: str, limit: int):
+    """Bound each indexed branch before combining, instead of sorting a broad OR.
+
+    Exact names get their own slots: a common prefix cannot crowd them out.
+    Preserve the alphabetical tie-breaker on each branch. The outer query
+    returns at most 1 + 4 * limit rows, deduplicated before ranking.
+    """
+    key = compact(query)
+    base = select(Student.id, Student.first_name, Student.last_name, Student.enrollment_number)
+    base = base.where(Student.archived_at.is_(None))
+    ordered = base.order_by(Student.last_name_key, Student.first_name_key, Student.id)
+    branches = [
+        base.where(Student.enrollment_number == query).limit(1),
+        ordered.where(Student.last_name_key == key).limit(limit),
+        ordered.where(Student.first_name_key == key).limit(limit),
+        ordered.where(
+            Student.last_name_key.like(prefix(key), escape="!"), Student.last_name_key != key
+        ).limit(limit),
+        ordered.where(
+            Student.first_name_key.like(prefix(key), escape="!"), Student.first_name_key != key
+        ).limit(limit),
+    ]
+    # Derived tables also work on SQLite, which does not accept parenthesized
+    # SELECT ... ORDER BY ... LIMIT operands directly inside UNION ALL.
+    return union_all(*(select(*branch.subquery().c) for branch in branches))
+
+
 def anchor_predicates(first, last, query: str, *, compact_keys: bool):
     anchors = candidate_anchors(query, compact_keys=compact_keys)
     if not anchors:
@@ -93,7 +120,8 @@ def anchor_predicates(first, last, query: str, *, compact_keys: bool):
 async def ranked_rows(db: AsyncSession, query: str, exact_stmt, fuzzy_stmt, *, matricule: bool):
     """Only broaden if the strict result set does not fill the four slots."""
     exact_rows = (await db.execute(exact_stmt)).all()
-    exact = rank_matches(query, exact_rows, matricule=matricule, strict=True)
+    unique = {row.id: row for row in exact_rows}
+    exact = rank_matches(query, list(unique.values()), matricule=matricule, strict=True)
     if len(exact) >= MAX_PER_PROVIDER or not candidate_anchors(query, compact_keys=True):
         return exact[:MAX_PER_PROVIDER]
     candidates = (await db.execute(fuzzy_stmt)).all()
@@ -108,7 +136,9 @@ async def search_students(db: AsyncSession, query: str) -> list[SearchResult]:
     rows = await ranked_rows(
         db,
         query,
-        student_statement(query, CANDIDATE_CAP),
+        student_single_word_statement(query, CANDIDATE_CAP)
+        if len(normalize(query).split()) == 1
+        else student_statement(query, CANDIDATE_CAP),
         student_statement(query, CANDIDATE_CAP, fuzzy=True),
         matricule=True,
     )
