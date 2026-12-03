@@ -7,6 +7,7 @@ correctement.
 
 import logging
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.core.config import settings
 
@@ -41,6 +42,7 @@ def init_sentry() -> None:
             SqlalchemyIntegration(),
         ],
         before_send=_strip_sensitive_data,  # type: ignore[arg-type]
+        before_send_transaction=_strip_sensitive_data,  # type: ignore[arg-type]
     )
     logger.info(
         "Sentry initialized (env=%s release=%s traces=%.2f)",
@@ -53,8 +55,8 @@ def init_sentry() -> None:
 _REDACT_HEADERS: frozenset[str] = frozenset({"authorization", "cookie", "x-api-key"})
 
 
-def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
-    """Remove auth headers + cookies from outbound Sentry events."""
+def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any] | None:
+    """Redact auth data; drop sensitive Spotlight errors and transactions."""
     request = event.get("request")
     if isinstance(request, dict):
         headers = request.get("headers")
@@ -63,4 +65,18 @@ def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[
                 if key.lower() in _REDACT_HEADERS:
                     headers[key] = "[redacted]"
         request.pop("cookies", None)
+    # Spotlight receives names and identifiers in JSON, not URLs. A request
+    # body, exception locals, breadcrumbs or SQL spans could still carry them.
+    # Other endpoints retain the existing diagnostic detail.
+    url = request.get("url", "") if isinstance(request, dict) else ""
+    try:
+        path = urlsplit(url).path.rstrip("/") if isinstance(url, str) else ""
+    except ValueError:
+        path = ""
+    if path.endswith(("/admin/search", "/admin/search/preview")):
+        # Drop the event entirely: a partial scrub cannot guarantee that a
+        # captured exception, SQL binding or custom tag contains no pupil name.
+        # Request timing remains available through sanitized infrastructure
+        # metrics; no Sentry error/transaction payload is sent for these routes.
+        return None
     return event
