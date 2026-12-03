@@ -38,7 +38,7 @@ async def test_get_current_user_valid_token() -> None:
 
     try:
         with patch(
-            "app.repositories.user_repository.get_user_by_id",
+            "app.repositories.user_repository.get_auth_identity",
             new_callable=AsyncMock,
             return_value=mock_user,
         ):
@@ -149,3 +149,50 @@ async def test_get_current_user_non_int_sub_raises_401() -> None:
             await get_current_user(token=token)
     finally:
         current_tenant_id.reset(token_ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active", [False, None])
+async def test_get_current_user_rejects_inactive_or_missing_identity(active: bool | None) -> None:
+    from app.repositories.user_repository import AuthIdentity
+
+    token_ctx = current_tenant_id.set("lycee-x")
+    identity = AuthIdentity("user@test.com", "admin", False) if active is False else None
+    try:
+        with (
+            patch(
+                "app.repositories.user_repository.get_auth_identity",
+                new_callable=AsyncMock,
+                return_value=identity,
+            ) as lookup,
+            pytest.raises(UnauthorizedError, match="User not found or inactive"),
+        ):
+            db = AsyncMock()
+            await get_current_user(token=_make_token(), db=db)
+        lookup.assert_awaited_once_with(db, 1)
+    finally:
+        current_tenant_id.reset(token_ctx)
+
+
+@pytest.mark.asyncio
+async def test_auth_identity_projects_only_required_columns() -> None:
+    from app.models.user import UserRoleEnum
+    from app.repositories.user_repository import get_auth_identity
+
+    result = MagicMock()
+    result.one_or_none.return_value = MagicMock(
+        email="user@test.com", role=UserRoleEnum.ADMIN, is_active=True
+    )
+    db = AsyncMock()
+    db.execute.return_value = result
+    identity = await get_auth_identity(db, 42)
+    assert identity is not None
+    assert identity.email == "user@test.com"
+    assert identity.role == UserRoleEnum.ADMIN
+    assert identity.is_active is True
+    db.execute.assert_awaited_once()
+    stmt = db.execute.await_args.args[0]
+    assert list(stmt.selected_columns.keys()) == ["email", "role", "is_active"]
+    assert 42 in stmt.compile().params.values()
+    result.one_or_none.return_value = None
+    assert await get_auth_identity(db, 42) is None

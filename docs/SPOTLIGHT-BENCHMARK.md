@@ -57,3 +57,19 @@ préfixe prénom peut encore nécessiter un filesort ; aucun gain chiffré sans
 recette. EXPLAIN du nouveau chemin et régression homonymes ajoutés.
 Migration par tenant : sauvegardes vérifiées, migrate_all head avant backend,
 worker et beat ; vérifier chaque base. Les anciens index restent en place.
+
+## Lot 27 — coût de l'authentification JWT
+
+La recette HTTP 47216742621 (backend 35242b7) a réussi 700/700 requêtes.
+P95 en ms : matricule 162,20 ; faute 285,64 ; préfixe 271,77 ; classe 142,19 ;
+toutes catégories 219,34 ; résultats mixtes 315,74 ; suggestions 302,45.
+Deux scénarios sur sept respectent la cible. Le benchmark SQL de recherche
+ne mesure pas le coût de l'authentification.
+
+Le chemin JWT chargeait User et quatre relations selectinload alors que
+seuls email, rôle et statut actif servent à l'identité et à l'audit. La
+projection get_auth_identity conserve une lecture tenant-locale fraîche,
+la vérification du compte actif, du tenant et du token. Le chemin PAT et
+les chargements de profils des services métier restent inchangés. Aucun
+cache inter-requêtes, aucune modification des permissions. La baisse de
+latence reste à mesurer avec les sept mêmes scénarios HTTP.

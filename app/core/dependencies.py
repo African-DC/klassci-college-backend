@@ -83,9 +83,9 @@ async def _authenticate_jwt(token: str, db: AsyncSession) -> TokenData:
     except (KeyError, ValueError, TypeError) as exc:
         raise UnauthorizedError("Invalid token claims") from exc
 
-    from app.repositories.user_repository import get_user_by_id
+    from app.repositories.user_repository import get_auth_identity
 
-    user = await get_user_by_id(db, user_id)
+    user = await get_auth_identity(db, user_id)
     if not user or not user.is_active:
         raise UnauthorizedError("User not found or inactive")
 
