@@ -36,18 +36,12 @@ def test_preview_success_and_invalid_type(client: TestClient) -> None:
         assert response.status_code == 200
         assert response.json()["id"] == 5
         assert response.headers["Cache-Control"] == "private, no-store"
-        assert (
-            client.post("/admin/search/preview", json={"type": "student", "id": 5}).status_code
-            == 403
-        )
-        assert (
-            client.post("/admin/search/preview", json={"type": "payment", "id": 5}).status_code
-            == 422
-        )
-        assert (
-            client.post("/admin/search/preview", json={"type": "class", "id": 0}).status_code
-            == 422
-        )
+        response = client.post("/admin/search/preview", json={"type": "student", "id": 5})
+        assert response.status_code == 403
+        response = client.post("/admin/search/preview", json={"type": "payment", "id": 5})
+        assert response.status_code == 422
+        response = client.post("/admin/search/preview", json={"type": "class", "id": 0})
+        assert response.status_code == 422
         load.assert_awaited_once()
 
 
