@@ -5,8 +5,11 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+SearchKind = Literal["student", "class", "teacher", "parent", "enrollment"]
+
+
 class SearchResult(BaseModel):
-    type: Literal["student", "class", "teacher", "parent", "enrollment"]
+    type: SearchKind
     id: int
     label: str
     subtitle: str | None = None
@@ -18,3 +21,20 @@ class SearchResponse(BaseModel):
 
 class SearchRequest(BaseModel):
     q: str = Field(min_length=2, max_length=100)
+
+
+class PreviewRequest(BaseModel):
+    type: SearchKind
+    id: int = Field(gt=0, le=9007199254740991)
+
+
+class PreviewField(BaseModel):
+    label: str
+    value: str
+
+
+class SearchPreview(BaseModel):
+    type: SearchKind
+    id: int
+    label: str
+    fields: list[PreviewField]

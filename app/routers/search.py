@@ -3,7 +3,16 @@
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_tenant_db, has_permission, require_any_permission
+from app.core import dependencies
+from app.core.dependencies import (
+    TokenData,
+    get_current_user,
+    get_tenant_db,
+    has_permission,
+    require_any_permission,
+)
+from app.core.exceptions import PermissionDeniedError
+from app.repositories.search_preview_repository import load_preview
 from app.repositories.search_repository import (
     search_classes,
     search_enrollments,
@@ -11,7 +20,14 @@ from app.repositories.search_repository import (
     search_students,
     search_teachers,
 )
-from app.schemas.search import SearchRequest, SearchResponse, SearchResult
+from app.schemas.search import (
+    PreviewRequest,
+    SearchKind,
+    SearchPreview,
+    SearchRequest,
+    SearchResponse,
+    SearchResult,
+)
 
 router = APIRouter(prefix="/admin/search", tags=["search"])
 
@@ -53,3 +69,27 @@ async def search(
     if enrollments_allowed:
         results.extend(await search_enrollments(db, query))
     return SearchResponse(results=results)
+
+
+PREVIEW_PERMISSIONS: dict[SearchKind, str] = {
+    "student": "admin:students:read",
+    "class": "admin:classes:read",
+    "teacher": "admin:teachers:read",
+    "parent": "admin:parents:read",
+    "enrollment": "enrollments:read",
+}
+
+
+@router.post("/preview", response_model=SearchPreview)
+async def preview(
+    response: Response,
+    data: PreviewRequest,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> SearchPreview:
+    """Recheck the entity-specific permission before reading the requested ID."""
+    permission = PREVIEW_PERMISSIONS[data.type]
+    if not await dependencies.resolve_permission(current_user, db, permission):
+        raise PermissionDeniedError(permission)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await load_preview(db, data.type, data.id)
