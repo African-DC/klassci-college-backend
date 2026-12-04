@@ -131,3 +131,9 @@ et /student/search/receipt, ID dans le corps, JWT, no-store, exclusion Sentry.
 Métadonnées référence/date seulement, sans montant ni PDF ni accès caisse.
 Reçus orphelins, annulés, étrangers, inscriptions historiques hors vigueur
 exclus. Aucun changement des historiques/états de frais administratifs.
+
+Lot 43 : CI 47412843144 (trois imports), correction c587174 ; E2E
+47413089708 : /health 500 dans fastapi.telemetry._asgi, get_logger refuse
+les arguments positionnels avec opentelemetry-api 1.46.0. Lot 41 fonctionnel
+avec 1.45.3 (47384663414). Épinglage de la version connue fonctionnelle,
+à revalider par CI, sans désactiver télémétrie ni contrôle de sécurité.
