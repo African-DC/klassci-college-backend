@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-SearchKind = Literal["student", "class", "teacher", "parent", "enrollment"]
+SearchKind = Literal["student", "class", "teacher", "parent", "enrollment", "receipt"]
 
 
 class SearchResult(BaseModel):

@@ -15,6 +15,11 @@ from app.core.exceptions import PermissionDeniedError
 from app.repositories.attendance_repository import count_class_absences
 from app.repositories.enrollment_repository import count_current_review_enrollments
 from app.repositories.grades_repository import count_current_pending_evaluations
+from app.repositories.receipt_spotlight_repository import (
+    receipt_preview,
+    receipt_reference,
+    search_receipts,
+)
 from app.repositories.search_preview_repository import load_preview
 from app.repositories.search_repository import (
     search_classes,
@@ -45,6 +50,22 @@ async def search(
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SearchResponse:
     """Read-only search; a JSON body keeps pupil names out of URL access logs."""
+    reference = receipt_reference(data.q)
+    if data.types == ["receipt"] or (data.types is None and reference is not None):
+        granted = await dependencies.resolve_permissions(
+            current_user, db, ("payments:read", "payments:read:all")
+        )
+        if "payments:read" not in granted:
+            raise PermissionDeniedError("payments:read")
+        response.headers["Cache-Control"] = "private, no-store"
+        return SearchResponse(
+            results=await search_receipts(
+                db,
+                reference if reference is not None else data.q.strip(),
+                current_user.user_id,
+                can_read_all="payments:read:all" in granted,
+            )
+        )
     granted = await dependencies.resolve_permissions(
         current_user, db, tuple(PREVIEW_PERMISSIONS.values())
     )
@@ -88,6 +109,16 @@ async def preview(
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SearchPreview:
     """Recheck the entity-specific permission before reading the requested ID."""
+    if data.type == "receipt":
+        granted = await dependencies.resolve_permissions(
+            current_user, db, ("payments:read", "payments:read:all")
+        )
+        if "payments:read" not in granted:
+            raise PermissionDeniedError("payments:read")
+        response.headers["Cache-Control"] = "private, no-store"
+        return await receipt_preview(
+            db, data.id, current_user.user_id, can_read_all="payments:read:all" in granted
+        )
     permission = PREVIEW_PERMISSIONS[data.type]
     if not await dependencies.resolve_permission(current_user, db, permission):
         raise PermissionDeniedError(permission)

@@ -104,3 +104,13 @@ les raccourcis ne constituent pas des documents déjà émis ni une garantie
 de délivrance. La page existante conserve vérification du lien et retenue
 financière. Quatre enfants maximum et quatre bulletins maximum ; pas de
 reçu dans cette première tranche. Correction Ruff selon diff réel.
+
+Lot 40 : recherche administrative explicite « reçu <référence> », REC-… ou
+ types=["receipt"] dans le POST existant. Permission payments:read fraîche,
+ payments:read:all élargit la caisse, sinon cashier_scope filtre received_by.
+ Versements completed uniquement, référence préfixe littéral, limite 4.
+ Aperçu par ID recontrôlé avec même périmètre ; référence/date/statut seuls,
+ aucun montant ni identité, aucun PDF. Les routes historiques GET détail et
+ reçu vérifient payments:read mais pas explicitement cashier_scope : ne pas
+ introduire de lien direct avant correction et tests dédiés. Navigation vers
+ journal existant uniquement, pas de modification des requêtes usuelles.
