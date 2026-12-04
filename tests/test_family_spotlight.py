@@ -1,6 +1,7 @@
 """Exercise actual SQL and ownership, not administrative search mocks."""
 
 from datetime import date, datetime, time
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -15,6 +16,7 @@ from app.models.grade import Bulletin, Evaluation, Grade
 from app.models.timetable import TimetableSlot
 from app.models.user import Parent, ParentStudent, Student, TeacherProfile
 from app.repositories.family_receipt_repository import (
+    load_family_receipt,
     parent_receipt_preview,
     student_receipt_preview,
 )
@@ -24,6 +26,7 @@ from app.repositories.family_spotlight_repository import (
     search_student_records,
     student_suggestions,
 )
+from app.services.payments.receipt import get_family_receipt_pdf
 
 
 async def test_family_search_ownership_and_publication() -> None:
@@ -217,6 +220,7 @@ async def test_family_search_ownership_and_publication() -> None:
                         method="cash",
                         status=status,
                         reference=f"REC-FAMILY-{i}",
+                        notes="Note interne de caisse",
                     )
                 )
             await db.commit()
@@ -227,6 +231,38 @@ async def test_family_search_ownership_and_publication() -> None:
             assert [r.id for r in (await search_student_records(db, 202, "reçus")).results] == [2]
             assert (await parent_receipt_preview(db, 101, 1)).child_id == 1
             assert (await student_receipt_preview(db, 201, 1)).id == 1
+            assert (await load_family_receipt(db, 101, 1, parent=True)).id == 1
+            assert (await load_family_receipt(db, 202, 2, parent=False)).id == 2
+            with (
+                patch(
+                    "app.services.payments.receipt._get_school_settings",
+                    new_callable=AsyncMock,
+                    return_value={},
+                ),
+                patch(
+                    "app.services.payments.receipt._build_situation",
+                    new_callable=AsyncMock,
+                    return_value={},
+                ),
+                patch(
+                    "app.services.payments.receipt._build_schedule",
+                    new_callable=AsyncMock,
+                    return_value={},
+                ),
+                patch(
+                    "app.services.payments.receipt.generate_receipt_pdf",
+                    return_value=b"%PDF-1.4",
+                ) as render,
+            ):
+                assert await get_family_receipt_pdf(db, 101, 1, parent=True) == b"%PDF-1.4"
+                assert render.call_args.args[0]["notes"] is None
+                assert render.call_args.args[0]["reference"] == "REC-FAMILY-1"
+                for forbidden in (2, 3, 4):
+                    with pytest.raises(NotFoundError):
+                        await get_family_receipt_pdf(db, 101, forbidden, parent=True)
+                    with pytest.raises(NotFoundError):
+                        await get_family_receipt_pdf(db, 201, forbidden, parent=False)
+                assert render.call_count == 1
             for forbidden in (2, 3, 4):
                 with pytest.raises(NotFoundError):
                     await parent_receipt_preview(db, 101, forbidden)

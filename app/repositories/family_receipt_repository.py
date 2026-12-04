@@ -9,6 +9,7 @@ from app.models.enrollment import CLOSED_STATUSES, Enrollment
 from app.models.fee import Payment, PaymentStatus
 from app.models.user import Parent, ParentStudent, Student
 from app.repositories.enrollment_in_force import in_force_order
+from app.repositories.payment_repository import get_payment_in_scope
 from app.repositories.receipt_spotlight_repository import receipt_reference
 from app.repositories.search_repository import prefix
 from app.schemas.family_spotlight import FamilySearchResult
@@ -113,3 +114,23 @@ async def student_receipt_preview(
     if row is None:
         raise NotFoundError("Receipt", payment_id)
     return _result(row)
+
+
+async def load_family_receipt(
+    db: AsyncSession, user_id: int, payment_id: int, *, parent: bool
+) -> Payment:
+    """Recheck live identity/link and in-force enrollment in the payment SELECT."""
+    stmt = _receipt_statement()
+    if parent:
+        stmt = (
+            stmt.join(ParentStudent, ParentStudent.student_id == Student.id)
+            .join(Parent, Parent.id == ParentStudent.parent_id)
+            .where(Parent.user_id == user_id, Parent.archived_at.is_(None))
+        )
+    else:
+        stmt = stmt.where(Student.user_id == user_id)
+    allowed_ids = stmt.with_only_columns(Payment.id).correlate(None)
+    payment = await get_payment_in_scope(db, payment_id, allowed_ids=allowed_ids)
+    if payment is None:
+        raise NotFoundError("Receipt", payment_id)
+    return payment

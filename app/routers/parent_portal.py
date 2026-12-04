@@ -30,6 +30,7 @@ from app.schemas.parent_portal import (
     ParentDashboardResponse,
 )
 from app.services import parent_portal_service
+from app.services.payments.receipt import get_family_receipt_pdf
 
 router = APIRouter(
     prefix="/parent",
@@ -62,6 +63,24 @@ async def get_my_receipt_preview(
         raise PermissionDeniedError("Family Spotlight")
     response.headers["Cache-Control"] = "private, no-store"
     return await parent_receipt_preview(db, current_user.user_id, data.id)
+
+
+@router.post("/search/receipt/pdf")
+async def download_my_receipt(
+    data: FamilyReceiptRequest,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> Response:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response = await pdf_response(
+        lambda: get_family_receipt_pdf(db, current_user.user_id, data.id, parent=True),
+        filename=f"recu-{data.id}.pdf",
+        error_context="reçu familial",
+        disposition="attachment",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.get("/search/suggestions", response_model=FamilySuggestionsResponse)

@@ -137,3 +137,12 @@ Lot 43 : CI 47412843144 (trois imports), correction c587174 ; E2E
 les arguments positionnels avec opentelemetry-api 1.46.0. Lot 41 fonctionnel
 avec 1.45.3 (47384663414). Épinglage de la version connue fonctionnelle,
 à revalider par CI, sans désactiver télémétrie ni contrôle de sécurité.
+
+Lot 44 : téléchargement PDF familial explicite POST /parent/search/receipt/pdf
+ou /student/search/receipt/pdf. Même modèle de reçu A4 existant, note de caisse
+interne supprimée de la projection familiale. Le SELECT du paiement inclut
+l'identité vivante, lien parent-enfant, inscription en vigueur non archivée,
+statut completed et référence ; aucune génération avant contrôle. JWT, ID
+dans le corps, attachment, no-store et exclusion Sentry. Les routes caisse
+ne sont ni réutilisées ni élargies ; annulation, orphelin et autre enfant
+refusés avant rendu. Test SQL et contrôle de projection redacted.

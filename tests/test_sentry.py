@@ -69,9 +69,11 @@ def test_spotlight_payloads_never_leave_sentry() -> None:
         "https://school.example/api/teacher/search/suggestions",
         "https://school.example/api/parent/search",
         "https://school.example/api/parent/search/receipt",
+        "https://school.example/api/parent/search/receipt/pdf",
         "https://school.example/api/parent/search/suggestions",
         "https://school.example/api/student/search",
         "https://school.example/api/student/search/receipt",
+        "https://school.example/api/student/search/receipt/pdf",
         "https://school.example/api/student/search/suggestions",
     ):
         event = {
