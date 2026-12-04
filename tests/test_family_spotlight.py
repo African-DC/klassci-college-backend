@@ -6,13 +6,15 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.database import Base
-from app.core.exceptions import PermissionDeniedError
+from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Level, Subject
 from app.models.attendance import AttendanceContext, AttendanceRecord
 from app.models.enrollment import Enrollment
+from app.models.fee import Payment
 from app.models.grade import Bulletin, Evaluation, Grade
 from app.models.timetable import TimetableSlot
 from app.models.user import Parent, ParentStudent, Student, TeacherProfile
+from app.repositories.family_receipt_repository import parent_receipt_preview, student_receipt_preview
 from app.repositories.family_spotlight_repository import (
     parent_suggestions,
     search_parent_records,
@@ -195,5 +197,37 @@ async def test_family_search_ownership_and_publication() -> None:
             assert own.today_absence_count is None
             with pytest.raises(PermissionDeniedError):
                 await student_suggestions(db, 203, today)
+            db.add(Enrollment(id=2, student_id=2, class_id=1, academic_year_id=1, status="valide"))
+            await db.flush()
+            fixtures = [
+                (1, 1, "completed"),
+                (2, 2, "completed"),
+                (3, 1, "cancelled"),
+                (4, None, "completed"),
+            ]
+            for i, enrollment, status in fixtures:
+                db.add(
+                    Payment(
+                        id=i,
+                        enrollment_id=enrollment,
+                        amount=100,
+                        method="cash",
+                        status=status,
+                        reference=f"REC-FAMILY-{i}",
+                    )
+                )
+            await db.commit()
+            for query in ("reçus", "REC-FAMILY", "reçu REC-FAMILY-1"):
+                rows = (await search_parent_records(db, 101, query)).results
+                assert [(row.type, row.id) for row in rows] == [("receipt", 1)]
+            assert (await search_parent_records(db, 101, "REC-FAMILY-2")).results == []
+            assert [r.id for r in (await search_student_records(db, 202, "reçus")).results] == [2]
+            assert (await parent_receipt_preview(db, 101, 1)).child_id == 1
+            assert (await student_receipt_preview(db, 201, 1)).id == 1
+            for forbidden in (2, 3, 4):
+                with pytest.raises(NotFoundError):
+                    await parent_receipt_preview(db, 101, forbidden)
+                with pytest.raises(NotFoundError):
+                    await student_receipt_preview(db, 201, forbidden)
     finally:
         await engine.dispose()

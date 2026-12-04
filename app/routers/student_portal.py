@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db
 from app.core.exceptions import PermissionDeniedError
+from app.repositories.family_receipt_repository import student_receipt_preview
 from app.repositories.family_spotlight_repository import (
     search_student_records,
     student_suggestions,
@@ -15,7 +16,9 @@ from app.repositories.family_spotlight_repository import (
 from app.routers._pdf_helpers import pdf_response
 from app.schemas.attendance import StudentAttendanceResponse
 from app.schemas.family_spotlight import (
+    FamilyReceiptRequest,
     FamilySearchRequest,
+    FamilySearchResult,
     FamilySearchResponse,
     FamilySuggestionsResponse,
 )
@@ -43,6 +46,19 @@ async def search_my_records(
         raise PermissionDeniedError("Family Spotlight")
     response.headers["Cache-Control"] = "private, no-store"
     return await search_student_records(db, current_user.user_id, data.q)
+
+
+@router.post("/search/receipt", response_model=FamilySearchResult)
+async def get_my_receipt_preview(
+    data: FamilyReceiptRequest,
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FamilySearchResult:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await student_receipt_preview(db, current_user.user_id, data.id)
 
 
 @router.get("/search/suggestions", response_model=FamilySuggestionsResponse)

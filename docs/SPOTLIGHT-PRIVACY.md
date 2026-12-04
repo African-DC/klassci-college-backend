@@ -122,3 +122,12 @@ absent : 404 ; pas d'élargissement pour un reçu orphelin. Les appels métier
 internes non HTTP gardent leur compatibilité. Les historiques par inscription
 et états de frais répondent à un autre besoin métier : audit séparé requis
 avant de modifier leur périmètre. Tests de transmission de scope et SQL.
+
+Lot 42 : reçus familles, référence explicite ou « reçus », inscription en
+vigueur (tri partagé avec frais), élève et inscription non archivés, paiement
+completed et lié à cette inscription. Parent : lien ParentStudent vérifié
+sur chaque requête ; élève : identité personnelle. POST /parent/search/receipt
+et /student/search/receipt, ID dans le corps, JWT, no-store, exclusion Sentry.
+Métadonnées référence/date seulement, sans montant ni PDF ni accès caisse.
+Reçus orphelins, annulés, étrangers, inscriptions historiques hors vigueur
+exclus. Aucun changement des historiques/états de frais administratifs.

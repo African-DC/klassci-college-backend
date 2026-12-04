@@ -81,8 +81,10 @@ def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[
             "/teacher/search",
             "/teacher/search/suggestions",
             "/parent/search",
+            "/parent/search/receipt",
             "/parent/search/suggestions",
             "/student/search",
+            "/student/search/receipt",
             "/student/search/suggestions",
         )
     ):

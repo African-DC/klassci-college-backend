@@ -13,6 +13,12 @@ from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Bulletin, Evaluation, Grade
 from app.models.timetable import ScheduleEvent, Timetable, TimetableSlot
 from app.models.user import Parent, ParentStudent, Student
+from app.repositories.family_receipt_repository import (
+    family_receipt_reference,
+    parent_receipt_statement,
+    search_family_receipts,
+    student_receipt_statement,
+)
 from app.repositories.search_repository import prefix, student_exact_name_order, student_predicates
 from app.schemas.family_spotlight import (
     FamilySearchResponse,
@@ -36,6 +42,10 @@ async def search_parent_records(db: AsyncSession, user_id: int, query: str) -> F
     query = _query(query)
     if not query:
         return FamilySearchResponse(results=[])
+    reference = family_receipt_reference(query)
+    if reference is not None:
+        stmt = parent_receipt_statement(parent_id)
+        return FamilySearchResponse(results=await search_family_receipts(db, stmt, reference))
 
     stmt = (
         select(Student.id, Student.first_name, Student.last_name)
@@ -162,6 +172,10 @@ async def search_student_records(
     query = _query(query)
     if not query:
         return FamilySearchResponse(results=[])
+    reference = family_receipt_reference(query)
+    if reference is not None:
+        stmt = student_receipt_statement(student_id)
+        return FamilySearchResponse(results=await search_family_receipts(db, stmt, reference))
 
     evaluations = (
         select(Evaluation.id, Evaluation.title, Subject.name, Evaluation.trimester)
