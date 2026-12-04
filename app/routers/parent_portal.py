@@ -1,14 +1,23 @@
 """Router portail parent — endpoints /parent."""
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_role
 from app.core.exceptions import PermissionDeniedError
-from app.repositories.family_spotlight_repository import search_parent_records
+from app.repositories.family_spotlight_repository import (
+    parent_suggestions,
+    search_parent_records,
+)
 from app.routers._pdf_helpers import pdf_response
-from app.schemas.family_spotlight import FamilySearchRequest, FamilySearchResponse
+from app.schemas.family_spotlight import (
+    FamilySearchRequest,
+    FamilySearchResponse,
+    FamilySuggestionsResponse,
+)
 from app.schemas.parent_portal import (
     ChildBulletinsResponse,
     ChildFeesResponse,
@@ -37,6 +46,18 @@ async def search_my_records(
         raise PermissionDeniedError("Family Spotlight")
     response.headers["Cache-Control"] = "private, no-store"
     return await search_parent_records(db, current_user.user_id, data.q)
+
+
+@router.get("/search/suggestions", response_model=FamilySuggestionsResponse)
+async def get_my_search_suggestions(
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FamilySuggestionsResponse:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await parent_suggestions(db, current_user.user_id, datetime.now(UTC).date())
 
 
 @router.get("/dashboard", response_model=ParentDashboardResponse)

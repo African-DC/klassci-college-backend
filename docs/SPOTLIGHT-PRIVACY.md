@@ -85,3 +85,13 @@ valeur), bulletins propres publiés (année/trimestre sans contenu ni URL PDF),
 quatre par catégorie. Pas de permission administrative ni ID de dossier
 fourni par le client. Les écrans métier restent responsables des contrôles
 d'accès et retenues financières. Les bulletins non publiés restent invisibles.
+
+Lot 38 : correction fixture enseignant (user_id obligatoire). Suggestions
+familiales JWT/no-store, année courante unique, compteurs scalaires sans
+contenu de bulletin. Parent : nombre d'enfants liés non archivés avec
+absence enregistrée aujourd'hui, bulletins publiés (retenus inclus, aucune
+promesse de téléchargement). Élève : bulletins publiés, évaluations datées
+aujourd'hui ou après avec note personnelle associée, créneaux du jour de
+l'inscription validée courante hors événements récurrents bloquants.
+Pas de calendrier d'échéances financières déduit ni de jour férié inventé.
+Exclusion Sentry et tests SQL de séparation des comptes.

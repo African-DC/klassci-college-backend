@@ -81,7 +81,9 @@ def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[
             "/teacher/search",
             "/teacher/search/suggestions",
             "/parent/search",
+            "/parent/search/suggestions",
             "/student/search",
+            "/student/search/suggestions",
         )
     ):
         # Drop the event entirely: a partial scrub cannot guarantee that a

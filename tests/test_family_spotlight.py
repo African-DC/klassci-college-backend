@@ -1,6 +1,6 @@
 """Exercise actual SQL and ownership, not administrative search mocks."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -8,11 +8,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base
 from app.core.exceptions import PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Level, Subject
+from app.models.attendance import AttendanceContext, AttendanceRecord
+from app.models.enrollment import Enrollment
 from app.models.grade import Bulletin, Evaluation, Grade
+from app.models.timetable import TimetableSlot
 from app.models.user import Parent, ParentStudent, Student, TeacherProfile
 from app.repositories.family_spotlight_repository import (
+    parent_suggestions,
     search_parent_records,
     search_student_records,
+    student_suggestions,
 )
 
 
@@ -33,7 +38,7 @@ async def test_family_search_ownership_and_publication() -> None:
                     ),
                     Level(id=1, name="Test", order=1),
                     Subject(id=1, name="Mathématiques", coefficient=1, hours_per_week=2),
-                    TeacherProfile(id=1, first_name="Prof", last_name="Fictif"),
+                    TeacherProfile(id=1, user_id=301, first_name="Prof", last_name="Fictif"),
                     Parent(id=1, user_id=101, first_name="A", last_name="Parent"),
                     Parent(id=2, user_id=102, first_name="B", last_name="Parent"),
                 ]
@@ -128,5 +133,52 @@ async def test_family_search_ownership_and_publication() -> None:
                 await search_student_records(db, 203, "Devoir")
             with pytest.raises(PermissionDeniedError):
                 await search_parent_records(db, 201, "Spot")
+            db.add_all(
+                [
+                    Enrollment(id=1, student_id=1, class_id=1, academic_year_id=1, status="valide"),
+                    TimetableSlot(
+                        id=1,
+                        class_id=1,
+                        teacher_id=1,
+                        subject_id=1,
+                        academic_year_id=1,
+                        day="thursday",
+                        start_time=time(8),
+                        end_time=time(9),
+                    ),
+                    AttendanceContext(
+                        id=1,
+                        entity_type="class",
+                        context_id=1,
+                        date=date(2026, 10, 1),
+                        academic_year_id=1,
+                    ),
+                ]
+            )
+            await db.flush()
+            db.add_all(
+                [
+                    AttendanceRecord(id=1, context_id=1, student_id=1, status="absent"),
+                    AttendanceRecord(id=2, context_id=1, student_id=2, status="present"),
+                    AttendanceRecord(id=3, context_id=1, student_id=3, status="absent"),
+                ]
+            )
+            await db.commit()
+            today = date(2026, 10, 1)
+            first = await parent_suggestions(db, 101, today)
+            second = await parent_suggestions(db, 102, today)
+            assert first.today_absence_count == 1
+            assert second.today_absence_count == 0
+            assert first.published_bulletin_count == second.published_bulletin_count == 1
+            assert first.today_course_count is None
+            own = await student_suggestions(db, 201, today)
+            other = await student_suggestions(db, 202, today)
+            assert own.today_course_count == 1
+            assert other.today_course_count == 0
+            assert own.upcoming_evaluation_count == other.upcoming_evaluation_count == 1
+            assert own.published_bulletin_count == 1
+            assert own.today_absence_count is None
+            with pytest.raises(PermissionDeniedError):
+                await student_suggestions(db, 203, today)
     finally:
         await engine.dispose()

@@ -18,3 +18,10 @@ class FamilySearchResult(BaseModel):
 
 class FamilySearchResponse(BaseModel):
     results: list[FamilySearchResult]
+
+
+class FamilySuggestionsResponse(BaseModel):
+    published_bulletin_count: int | None = Field(default=None, ge=0)
+    today_absence_count: int | None = Field(default=None, ge=0)
+    today_course_count: int | None = Field(default=None, ge=0)
+    upcoming_evaluation_count: int | None = Field(default=None, ge=0)
