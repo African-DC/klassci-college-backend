@@ -52,7 +52,9 @@ async def search_parent_records(db: AsyncSession, user_id: int, query: str) -> F
     return FamilySearchResponse(results=results)
 
 
-async def search_student_records(db: AsyncSession, user_id: int, query: str) -> FamilySearchResponse:
+async def search_student_records(
+    db: AsyncSession, user_id: int, query: str
+) -> FamilySearchResponse:
     identity = select(Student.id).where(Student.user_id == user_id, Student.archived_at.is_(None))
     student_id = (await db.execute(identity)).scalar_one_or_none()
     if student_id is None:
