@@ -71,19 +71,27 @@ def _payment_full_options():
 # ---------------------------------------------------------------------------
 
 
-async def get_payment_by_id(db: AsyncSession, payment_id: int) -> Payment | None:
+async def get_payment_by_id(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> Payment | None:
     """Retourne un paiement par ID avec toutes les relations consommées.
 
     Inclut maintenant `allocations` (avec category) + `enrollment.student.user`.
     """
     stmt = select(Payment).where(Payment.id == payment_id).options(*_payment_full_options())
+    if received_by is not None:
+        stmt = stmt.where(Payment.received_by == received_by)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
 
-async def get_payment_with_allocations(db: AsyncSession, payment_id: int) -> Payment | None:
+async def get_payment_with_allocations(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> Payment | None:
     """Alias explicite — même chargement que `get_payment_by_id`."""
-    return await get_payment_by_id(db, payment_id)
+    if received_by is None:
+        return await get_payment_by_id(db, payment_id)
+    return await get_payment_by_id(db, payment_id, received_by=received_by)
 
 
 async def list_payments(

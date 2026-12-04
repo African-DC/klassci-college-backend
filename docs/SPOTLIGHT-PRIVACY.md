@@ -114,3 +114,11 @@ Lot 40 : recherche administrative explicite « reçu <référence> », REC-… o
  reçu vérifient payments:read mais pas explicitement cashier_scope : ne pas
  introduire de lien direct avant correction et tests dédiés. Navigation vers
  journal existant uniquement, pas de modification des requêtes usuelles.
+
+Lot 41 : GET /payments/{id} et /payments/{id}/receipt appliquent cashier_scope
+avec payments:read:all, filtre received_by directement dans la sélection
+Payment avant chargement des relations et génération PDF. ID étranger ou
+absent : 404 ; pas d'élargissement pour un reçu orphelin. Les appels métier
+internes non HTTP gardent leur compatibilité. Les historiques par inscription
+et états de frais répondent à un autre besoin métier : audit séparé requis
+avant de modifier leur périmètre. Tests de transmission de scope et SQL.

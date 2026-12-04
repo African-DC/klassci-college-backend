@@ -555,13 +555,20 @@ async def get_student_payments(
 @router.get("/{payment_id}/receipt")
 async def get_payment_receipt(
     payment_id: int,
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
     _read: None = audit_read("payment", param="payment_id"),
     _: None = require_permission("payments:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
     """Genere et retourne le recu de paiement en PDF."""
+    received_by = cashier_scope(
+        requested_received_by=None,
+        can_read_all=can_read_all,
+        current_user_id=current_user.user_id,
+    )
     return await pdf_response(
-        lambda: payment_service.get_payment_receipt_pdf(db, payment_id),
+        lambda: payment_service.get_payment_receipt_pdf(db, payment_id, received_by=received_by),
         filename=f"recu_{payment_id}.pdf",
         error_context=f"reçu paiement {payment_id}",
     )
@@ -637,9 +644,16 @@ async def reallocate_payment(
 @router.get("/{payment_id}", response_model=PaymentResponse)
 async def get_payment(
     payment_id: int,
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
     _read: None = audit_read("payment", param="payment_id"),
     _: None = require_permission("payments:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> PaymentResponse:
     """Retourne un paiement par ID."""
-    return await payment_service.get_payment(db, payment_id)
+    received_by = cashier_scope(
+        requested_received_by=None,
+        can_read_all=can_read_all,
+        current_user_id=current_user.user_id,
+    )
+    return await payment_service.get_payment(db, payment_id, received_by=received_by)

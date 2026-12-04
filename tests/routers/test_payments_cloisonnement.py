@@ -490,3 +490,25 @@ def test_le_comptable_voit_tous_les_encaisseurs(comptable: TestClient) -> None:
 
     assert reponse.status_code == 200
     assert [option["name"] for option in reponse.json()] == ["Sophie Yao", "Mariam Diallo"]
+
+
+@pytest.mark.parametrize(
+    "path,service",
+    [
+        ("/payments/1", "get_payment"),
+        ("/payments/1/receipt", "get_payment_receipt_pdf"),
+    ],
+)
+def test_detail_and_receipt_forward_cashier_scope(
+    caissiere: TestClient, comptable: TestClient, path: str, service: str
+) -> None:
+    result = VERSEMENT if service == "get_payment" else b"%PDF-1.4"
+    with patch(
+        f"app.routers.payments.payment_service.{service}",
+        new_callable=AsyncMock,
+        return_value=result,
+    ) as load:
+        assert caissiere.get(path).status_code == 200
+        assert load.await_args.kwargs["received_by"] == CAISSIERE.user_id
+        assert comptable.get(path).status_code == 200
+        assert load.await_args.kwargs["received_by"] is None

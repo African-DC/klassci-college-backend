@@ -127,14 +127,19 @@ async def _build_schedule(db: AsyncSession, enrollment_id: int | None) -> dict:
     }
 
 
-async def get_payment_receipt_pdf(db: AsyncSession, payment_id: int) -> bytes:
+async def get_payment_receipt_pdf(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> bytes:
     """Génère le reçu d'un versement : une A4, deux exemplaires à découper.
 
     Chaque moitié porte le versement du jour et la situation financière
     complète de l'élève, pour que la famille reparte avec un document qui se
     suffit à lui-même.
     """
-    payment = await repo.get_payment_with_allocations(db, payment_id)
+    if received_by is None:
+        payment = await repo.get_payment_with_allocations(db, payment_id)
+    else:
+        payment = await repo.get_payment_with_allocations(db, payment_id, received_by=received_by)
     if payment is None:
         raise NotFoundError("Payment", payment_id)
 

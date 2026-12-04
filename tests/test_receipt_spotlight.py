@@ -8,11 +8,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base
 from app.core.exceptions import NotFoundError
 from app.models.fee import Payment
+from app.repositories.payment_repository import get_payment_by_id
 from app.repositories.receipt_spotlight_repository import (
     receipt_preview,
     receipt_reference,
     search_receipts,
 )
+from app.services.payments.query import get_payment
+from app.services.payments.receipt import get_payment_receipt_pdf
 
 
 def test_receipt_reference() -> None:
@@ -41,6 +44,13 @@ async def test_receipt_scope_and_status() -> None:
                     )
                 )
             await db.commit()
+            assert await get_payment_by_id(db, 2, received_by=101) is None
+            assert await get_payment_by_id(db, 2, received_by=102) is not None
+            assert await get_payment_by_id(db, 2) is not None
+            with pytest.raises(NotFoundError):
+                await get_payment(db, 2, received_by=101)
+            with pytest.raises(NotFoundError):
+                await get_payment_receipt_pdf(db, 2, received_by=101)
             own = await search_receipts(db, "REC-TEST", 101, can_read_all=False)
             assert [row.id for row in own] == [1]
             all_rows = await search_receipts(db, "REC-TEST", 101, can_read_all=True)
