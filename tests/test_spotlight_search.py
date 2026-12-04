@@ -227,3 +227,31 @@ async def test_bulk_pat_permissions_do_not_inherit_owner_permissions() -> None:
         granted = await resolve_permissions(user, db, ("admin:classes:read", "admin:students:read"))
         assert granted == {"admin:classes:read"}
         permissions.assert_not_awaited()
+
+
+async def test_digit_batch_receives_only_authorized_requested_directories() -> None:
+    db = AsyncMock()
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_strict_directories", new_callable=AsyncMock) as batch,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+    ):
+        permission.return_value = {
+            "admin:students:read",
+            "admin:classes:read",
+            "admin:teachers:read",
+            "enrollments:read",
+        }
+        batch.return_value = {
+            "student": [SearchResult(type="student", id=1, label="Test")],
+            "enrollment": [SearchResult(type="enrollment", id=1, label="Test")],
+        }
+        classes.return_value = [SearchResult(type="class", id=1, label="6e A")]
+        result = await search(
+            Response(),
+            data=SearchRequest(q="6e A", types=["student", "class", "parent", "enrollment"]),
+            current_user=TokenData(1, "local", "test@example.test"),
+            db=db,
+        )
+        batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"})
+        assert [row.type for row in result.results] == ["student", "class", "enrollment"]

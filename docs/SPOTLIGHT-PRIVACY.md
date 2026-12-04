@@ -146,3 +146,12 @@ statut completed et référence ; aucune génération avant contrôle. JWT, ID
 dans le corps, attachment, no-store et exclusion Sentry. Les routes caisse
 ne sont ni réutilisées ni élargies ; annulation, orphelin et autre enfant
 refusés avant rendu. Test SQL et contrôle de projection redacted.
+
+Lot 45 : lot 44 vert, 2388 tests, 18 E2E, 700/700 HTTP ; 6/7 P95 (47434350255).
+Requêtes contenant un chiffre : RapidFuzz était déjà désactivé. Regrouper
+les branches strictes des annuaires autorisés dans un seul UNION ALL borné
+(dédupliquer et classer par fournisseur comme avant), classe séparée pour
+conserver la collation SQL. Jusqu'à 4 allers-retours annuaires deviennent 1 ;
+aucun cache de données ou permission ajouté, aucune requête concurrente sur
+AsyncSession. Les recherches textuelles conservent le chemin existant.
+Tests d'équivalence SQLite et de permissions ; benchmark MySQL/HTTP à confirmer.

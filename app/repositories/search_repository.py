@@ -1,13 +1,13 @@
 """Bounded search over existing tenant-local indexes."""
 
-from sqlalchemy import and_, case, false, or_, select, union_all
+from sqlalchemy import and_, case, false, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.names import compact, normalize
 from app.models.academic import AcademicYear, Class
 from app.models.enrollment import Enrollment
 from app.models.user import Parent, Student, TeacherProfile
-from app.schemas.search import SearchResult
+from app.schemas.search import SearchKind, SearchResult
 from app.services.search_class_aliases import class_prefixes
 from app.services.search_ranking import candidate_anchors, rank_matches
 
@@ -290,3 +290,78 @@ async def search_enrollments(db: AsyncSession, query: str) -> list[SearchResult]
         )
         for row in rows
     ]
+
+
+DIRECTORY_KINDS: tuple[SearchKind, ...] = ("student", "teacher", "parent", "enrollment")
+
+
+async def search_strict_directories(
+    db: AsyncSession, query: str, kinds: set[SearchKind]
+) -> dict[SearchKind, list[SearchResult]]:
+    """Batch strict candidates for digit queries, preserving each provider's cap.
+
+    Digit queries never activate the fuzzy fallback. Each authorized branch
+    keeps its existing SQL filters, ordering and limit inside a derived table.
+    Rank separately, including deduplication of the student UNION branches.
+    """
+    if not any(char.isdigit() for char in query):
+        raise ValueError("Strict directory batching requires a digit query")
+    branches = []
+    for kind in DIRECTORY_KINDS:
+        if kind not in kinds:
+            continue
+        if kind == "student":
+            stmt = (
+                student_single_word_statement(query, CANDIDATE_CAP)
+                if len(normalize(query).split()) == 1
+                else student_statement(query, CANDIDATE_CAP)
+            )
+        elif kind == "enrollment":
+            stmt = enrollment_statement(query)
+        else:
+            model = Parent if kind == "parent" else TeacherProfile
+            stmt = person_statement(model, query)
+        source = stmt.subquery()
+        branches.append(
+            select(
+                literal(kind).label("kind"),
+                source.c.id,
+                source.c.first_name,
+                source.c.last_name,
+                source.c.get("enrollment_number", literal(None)).label("enrollment_number"),
+                source.c.get("class_name", literal(None)).label("class_name"),
+                source.c.get("year_name", literal(None)).label("year_name"),
+            )
+        )
+    if not branches:
+        return {}
+    statement = union_all(*branches) if len(branches) > 1 else branches[0]
+    rows = (await db.execute(statement)).all()
+    grouped: dict[SearchKind, list[SearchResult]] = {}
+    for kind in DIRECTORY_KINDS:
+        if kind not in kinds:
+            continue
+        unique = {row.id: row for row in rows if row.kind == kind}
+        ranked = rank_matches(
+            query,
+            list(unique.values()),
+            matricule=kind in ("student", "enrollment"),
+            strict=True,
+        )[:MAX_PER_PROVIDER]
+        results = []
+        for row in ranked:
+            subtitle = None
+            if kind == "student":
+                subtitle = row.enrollment_number
+            elif kind == "enrollment":
+                subtitle = f"{row.class_name} · {row.year_name}"
+            results.append(
+                SearchResult(
+                    type=kind,
+                    id=row.id,
+                    label=f"{row.last_name} {row.first_name}",
+                    subtitle=subtitle,
+                )
+            )
+        grouped[kind] = results
+    return grouped

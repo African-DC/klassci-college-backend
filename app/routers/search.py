@@ -22,9 +22,11 @@ from app.repositories.receipt_spotlight_repository import (
 )
 from app.repositories.search_preview_repository import load_preview
 from app.repositories.search_repository import (
+    DIRECTORY_KINDS,
     search_classes,
     search_enrollments,
     search_parents,
+    search_strict_directories,
     search_students,
     search_teachers,
 )
@@ -78,6 +80,24 @@ async def search(
 
     # AsyncSession is not safe to share between concurrently running tasks.
     requested = set(data.types) if data.types is not None else set(PREVIEW_PERMISSIONS)
+    authorized = {
+        kind
+        for kind in requested
+        if kind in PREVIEW_PERMISSIONS and PREVIEW_PERMISSIONS[kind] in granted
+    }
+    directories = authorized.intersection(DIRECTORY_KINDS)
+    if len(directories) > 1 and any(char.isdigit() for char in query):
+        grouped = await search_strict_directories(db, query, directories)
+        classes = await search_classes(db, query) if "class" in authorized else []
+        return SearchResponse(
+            results=(
+                grouped.get("student", [])
+                + classes
+                + grouped.get("teacher", [])
+                + grouped.get("parent", [])
+                + grouped.get("enrollment", [])
+            )
+        )
     results: list[SearchResult] = []
     if "student" in requested and PREVIEW_PERMISSIONS["student"] in granted:
         results.extend(await search_students(db, query))
