@@ -44,7 +44,9 @@ async def search_my_records(
     """Read only: the authenticated account determines the teacher scope."""
     if current_user.auth_method != "jwt":
         raise PermissionDeniedError("Teacher Spotlight")
-    granted = await resolve_permissions(current_user, db, ("timetable:read", "grades:read", "attendance:read"))
+    granted = await resolve_permissions(
+        current_user, db, ("timetable:read", "grades:read", "attendance:read")
+    )
     if not granted:
         raise PermissionDeniedError("Teacher Spotlight")
     response.headers["Cache-Control"] = "private, no-store"

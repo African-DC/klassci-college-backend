@@ -32,11 +32,8 @@ async def search_teacher_records(
     query = " ".join(query.split())
     if len(query) < 2 or not any(char.isalnum() for char in query):
         return TeacherSearchResponse(results=[])
-    years = (
-        await db.execute(
-            select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
-        )
-    ).scalars().all()
+    year_statement = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+    years = (await db.execute(year_statement)).scalars().all()
     if len(years) != 1:
         return TeacherSearchResponse(results=[])
     year_id = years[0]
@@ -71,9 +68,7 @@ async def search_teacher_records(
             .limit(LIMIT)
         )
         rows = (await db.execute(statement)).all()
-        results.extend(
-            TeacherSearchResult(type="class", id=row.id, label=row.name) for row in rows
-        )
+        results.extend(TeacherSearchResult(type="class", id=row.id, label=row.name) for row in rows)
 
     if "grades:read" in granted:
         statement = (
@@ -178,7 +173,10 @@ async def search_teacher_records(
                 type="course",
                 id=row.id,
                 label=f"{row.subject} · {row.class_name}",
-                subtitle=f"{days.get(row.day, row.day)} · {row.start_time:%H:%M}–{row.end_time:%H:%M}",
+                subtitle=(
+                    f"{days.get(row.day, row.day)} · "
+                    f"{row.start_time:%H:%M}–{row.end_time:%H:%M}"
+                ),
             )
             for row in course_rows
         )
