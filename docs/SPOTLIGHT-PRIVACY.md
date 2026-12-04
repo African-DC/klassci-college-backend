@@ -69,3 +69,10 @@ Un appel partiel n'est pas déclaré absent ; les cours planifiés ne tiennent
 pas encore compte des annulations ponctuelles ni des jours fériés. Aucune
 écriture, aucun détail élève, no-store et exclusion Sentry. Tests SQL et
 recette inter-tenant attendus.
+
+Lot 34 : exclusion des créneaux chevauchant un ScheduleEvent récurrent
+bloquant, de même année et jour, global ou propre à la classe. Le filtre
+NOT EXISTS est commun aux compteurs cours et appels ; aucun changement
+aux évaluations. Tests SQL : blocage classe, blocage global, événement non
+bloquant et frontière horaire. Le modèle actuel ne porte pas de date
+ponctuelle ; jours fériés et annulations datées restent hors périmètre.

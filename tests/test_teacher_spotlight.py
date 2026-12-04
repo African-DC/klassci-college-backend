@@ -11,7 +11,7 @@ from app.models.academic import AcademicYear, Class, Level, Subject
 from app.models.attendance import AttendanceContext, AttendanceRecord
 from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Evaluation, Grade
-from app.models.timetable import Timetable, TimetableSlot
+from app.models.timetable import ScheduleEvent, Timetable, TimetableSlot
 from app.models.user import Student, TeacherProfile
 from app.repositories.teacher_spotlight_repository import (
     search_teacher_records,
@@ -184,5 +184,61 @@ async def test_teacher_search_is_scoped_to_profile_year_and_permissions() -> Non
             assert (await teacher_suggestions(db, 101, grants, sunday)).today_course_count == 0
             with pytest.raises(PermissionDeniedError):
                 await teacher_suggestions(db, 999, grants, monday)
+
+            db.add_all(
+                [
+                    ScheduleEvent(
+                        id=1,
+                        academic_year_id=1,
+                        class_id=1,
+                        title="Activité bloquante",
+                        category="other",
+                        blocks_courses=True,
+                        day="monday",
+                        start_time=time(8),
+                        end_time=time(9),
+                    ),
+                    ScheduleEvent(
+                        id=2,
+                        academic_year_id=1,
+                        title="Information non bloquante",
+                        category="other",
+                        blocks_courses=False,
+                        day="monday",
+                        start_time=time(8),
+                        end_time=time(9),
+                    ),
+                    ScheduleEvent(
+                        id=3,
+                        academic_year_id=1,
+                        title="Pause après le cours",
+                        category="recess",
+                        blocks_courses=True,
+                        day="monday",
+                        start_time=time(9),
+                        end_time=time(10),
+                    ),
+                ]
+            )
+            await db.commit()
+            blocked = await teacher_suggestions(db, 101, grants, monday)
+            assert blocked.today_course_count == 0
+            assert blocked.classes_without_call_count == 0
+            assert blocked.pending_evaluation_count == 1
+            assert (await teacher_suggestions(db, 102, grants, monday)).today_course_count == 1
+            db.add(
+                ScheduleEvent(
+                    id=4,
+                    academic_year_id=1,
+                    title="Activité établissement",
+                    category="assembly",
+                    blocks_courses=True,
+                    day="monday",
+                    start_time=time(8, 30),
+                    end_time=time(9, 30),
+                )
+            )
+            await db.commit()
+            assert (await teacher_suggestions(db, 102, grants, monday)).today_course_count == 0
     finally:
         await engine.dispose()

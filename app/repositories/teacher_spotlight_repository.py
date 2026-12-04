@@ -10,7 +10,7 @@ from app.models.academic import AcademicYear, Class, Subject
 from app.models.attendance import AttendanceContext, AttendanceRecord
 from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Evaluation, Grade, GradeStatus
-from app.models.timetable import Timetable, TimetableSlot
+from app.models.timetable import ScheduleEvent, Timetable, TimetableSlot
 from app.models.user import Student, TeacherProfile
 from app.repositories.search_repository import prefix, student_exact_name_order, student_predicates
 from app.schemas.teacher_spotlight import (
@@ -206,6 +206,18 @@ async def teacher_suggestions(
     year_id = year_ids[0]
     result = TeacherSuggestionsResponse()
     weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    blocked = (
+        select(ScheduleEvent.id)
+        .where(
+            ScheduleEvent.academic_year_id == year_id,
+            ScheduleEvent.blocks_courses.is_(True),
+            ScheduleEvent.day == TimetableSlot.day,
+            or_(ScheduleEvent.class_id.is_(None), ScheduleEvent.class_id == TimetableSlot.class_id),
+            ScheduleEvent.start_time < TimetableSlot.end_time,
+            ScheduleEvent.end_time > TimetableSlot.start_time,
+        )
+        .exists()
+    )
     today_slots = (
         select(TimetableSlot.id, TimetableSlot.class_id)
         .outerjoin(Timetable, Timetable.id == TimetableSlot.timetable_id)
@@ -214,6 +226,7 @@ async def teacher_suggestions(
             TimetableSlot.academic_year_id == year_id,
             TimetableSlot.day == weekdays[now.weekday()],
             or_(TimetableSlot.timetable_id.is_(None), Timetable.is_active.is_(True)),
+            ~blocked,
         )
         .subquery()
     )
