@@ -19,13 +19,10 @@ LIMIT = 4
 async def search_teacher_records(
     db: AsyncSession, user_id: int, query: str, granted: set[str]
 ) -> TeacherSearchResponse:
-    teacher_id = (
-        await db.execute(
-            select(TeacherProfile.id).where(
-                TeacherProfile.user_id == user_id, TeacherProfile.archived_at.is_(None)
-            )
-        )
-    ).scalar_one_or_none()
+    identity_statement = select(TeacherProfile.id).where(
+        TeacherProfile.user_id == user_id, TeacherProfile.archived_at.is_(None)
+    )
+    teacher_id = (await db.execute(identity_statement)).scalar_one_or_none()
     if teacher_id is None:
         raise PermissionDeniedError("Teacher Spotlight")
 
@@ -168,16 +165,15 @@ async def search_teacher_records(
             "saturday": "Samedi",
         }
         course_rows = (await db.execute(courses)).all()
-        results.extend(
-            TeacherSearchResult(
-                type="course",
-                id=row.id,
-                label=f"{row.subject} · {row.class_name}",
-                subtitle=(
-                    f"{days.get(row.day, row.day)} · "
-                    f"{row.start_time:%H:%M}–{row.end_time:%H:%M}"
-                ),
+        for row in course_rows:
+            day = days.get(row.day, row.day)
+            hours = f"{row.start_time:%H:%M}–{row.end_time:%H:%M}"
+            results.append(
+                TeacherSearchResult(
+                    type="course",
+                    id=row.id,
+                    label=f"{row.subject} · {row.class_name}",
+                    subtitle=f"{day} · {hours}",
+                )
             )
-            for row in course_rows
-        )
     return TeacherSearchResponse(results=results)
