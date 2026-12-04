@@ -18,8 +18,8 @@ from app.schemas.attendance import StudentAttendanceResponse
 from app.schemas.family_spotlight import (
     FamilyReceiptRequest,
     FamilySearchRequest,
-    FamilySearchResult,
     FamilySearchResponse,
+    FamilySearchResult,
     FamilySuggestionsResponse,
 )
 from app.schemas.student_portal import (

@@ -80,7 +80,8 @@ async def search_family_receipts(db: AsyncSession, stmt, reference: str) -> list
         stmt = stmt.where(Payment.reference.like(prefix(reference), escape="!"))
     stmt = stmt.order_by(
         (Payment.reference == reference).desc(), Payment.created_at.desc(), Payment.id.desc()
-    ).limit(4)
+    )
+    stmt = stmt.limit(4)
     return [_result(row) for row in (await db.execute(stmt)).all()]
 
 

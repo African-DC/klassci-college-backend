@@ -14,7 +14,10 @@ from app.models.fee import Payment
 from app.models.grade import Bulletin, Evaluation, Grade
 from app.models.timetable import TimetableSlot
 from app.models.user import Parent, ParentStudent, Student, TeacherProfile
-from app.repositories.family_receipt_repository import parent_receipt_preview, student_receipt_preview
+from app.repositories.family_receipt_repository import (
+    parent_receipt_preview,
+    student_receipt_preview,
+)
 from app.repositories.family_spotlight_repository import (
     parent_suggestions,
     search_parent_records,

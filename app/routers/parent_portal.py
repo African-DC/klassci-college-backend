@@ -17,8 +17,8 @@ from app.routers._pdf_helpers import pdf_response
 from app.schemas.family_spotlight import (
     FamilyReceiptRequest,
     FamilySearchRequest,
-    FamilySearchResult,
     FamilySearchResponse,
+    FamilySearchResult,
     FamilySuggestionsResponse,
 )
 from app.schemas.parent_portal import (
