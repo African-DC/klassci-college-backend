@@ -73,7 +73,9 @@ def _result(row) -> FamilySearchResult:
     )
 
 
-async def search_family_receipts(db: AsyncSession, stmt, reference: str) -> list[FamilySearchResult]:
+async def search_family_receipts(
+    db: AsyncSession, stmt, reference: str
+) -> list[FamilySearchResult]:
     if reference:
         if not 2 <= len(reference) <= 100 or not any(c.isalnum() for c in reference):
             return []
