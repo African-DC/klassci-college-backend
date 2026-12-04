@@ -10,10 +10,11 @@ class TeacherSearchRequest(BaseModel):
 
 
 class TeacherSearchResult(BaseModel):
-    type: Literal["class", "evaluation"]
+    type: Literal["class", "evaluation", "student", "course"]
     id: int = Field(gt=0, le=9007199254740991)
     label: str
     subtitle: str | None = None
+    class_id: int | None = Field(default=None, gt=0, le=9007199254740991)
 
 
 class TeacherSearchResponse(BaseModel):

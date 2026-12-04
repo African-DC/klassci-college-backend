@@ -5,10 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Subject
+from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Evaluation
 from app.models.timetable import Timetable, TimetableSlot
-from app.models.user import TeacherProfile
-from app.repositories.search_repository import prefix
+from app.models.user import Student, TeacherProfile
+from app.repositories.search_repository import prefix, student_exact_name_order, student_predicates
 from app.schemas.teacher_spotlight import TeacherSearchResponse, TeacherSearchResult
 from app.services.search_class_aliases import class_prefixes
 
@@ -42,6 +43,16 @@ async def search_teacher_records(
     variants = class_prefixes(query)
     class_match = or_(*(Class.name.like(prefix(v), escape="!") for v in variants))
     results: list[TeacherSearchResult] = []
+    active_slot = or_(TimetableSlot.timetable_id.is_(None), Timetable.is_active.is_(True))
+    assigned_classes = (
+        select(TimetableSlot.class_id)
+        .outerjoin(Timetable, Timetable.id == TimetableSlot.timetable_id)
+        .where(
+            TimetableSlot.teacher_id == teacher_id,
+            TimetableSlot.academic_year_id == year_id,
+            active_slot,
+        )
+    )
 
     if "timetable:read" in granted:
         statement = (
@@ -52,7 +63,7 @@ async def search_teacher_records(
             .where(
                 TimetableSlot.teacher_id == teacher_id,
                 TimetableSlot.academic_year_id == year_id,
-                or_(TimetableSlot.timetable_id.is_(None), Timetable.is_active.is_(True)),
+                active_slot,
                 or_(class_match, Subject.name.like(prefix(query), escape="!")),
             )
             .distinct()
@@ -90,5 +101,85 @@ async def search_teacher_records(
                 subtitle=f"{row.name} · {row.subject}",
             )
             for row in rows
+        )
+    if "attendance:read" in granted:
+        students = (
+            select(
+                Student.id,
+                Student.first_name,
+                Student.last_name,
+                Enrollment.class_id,
+                Class.name.label("class_name"),
+            )
+            .join(Enrollment, Enrollment.student_id == Student.id)
+            .join(Class, Class.id == Enrollment.class_id)
+            .where(
+                Enrollment.academic_year_id == year_id,
+                Enrollment.class_id.in_(assigned_classes),
+                Enrollment.status == EnrollmentStatus.VALIDE,
+                Enrollment.archived_at.is_(None),
+                Student.archived_at.is_(None),
+                student_predicates(query),
+            )
+            .order_by(
+                (Student.enrollment_number == query).desc(),
+                student_exact_name_order(query),
+                Student.last_name_key,
+                Student.first_name_key,
+                Student.id,
+            )
+            .limit(LIMIT)
+        )
+        student_rows = (await db.execute(students)).all()
+        results.extend(
+            TeacherSearchResult(
+                type="student",
+                id=row.id,
+                label=f"{row.last_name} {row.first_name}",
+                subtitle=row.class_name,
+                class_id=row.class_id,
+            )
+            for row in student_rows
+        )
+
+    if "timetable:read" in granted:
+        courses = (
+            select(
+                TimetableSlot.id,
+                TimetableSlot.day,
+                TimetableSlot.start_time,
+                TimetableSlot.end_time,
+                Class.name.label("class_name"),
+                Subject.name.label("subject"),
+            )
+            .join(Class, Class.id == TimetableSlot.class_id)
+            .join(Subject, Subject.id == TimetableSlot.subject_id)
+            .outerjoin(Timetable, Timetable.id == TimetableSlot.timetable_id)
+            .where(
+                TimetableSlot.teacher_id == teacher_id,
+                TimetableSlot.academic_year_id == year_id,
+                active_slot,
+                or_(class_match, Subject.name.like(prefix(query), escape="!")),
+            )
+            .order_by(TimetableSlot.day, TimetableSlot.start_time, TimetableSlot.id)
+            .limit(LIMIT)
+        )
+        days = {
+            "monday": "Lundi",
+            "tuesday": "Mardi",
+            "wednesday": "Mercredi",
+            "thursday": "Jeudi",
+            "friday": "Vendredi",
+            "saturday": "Samedi",
+        }
+        course_rows = (await db.execute(courses)).all()
+        results.extend(
+            TeacherSearchResult(
+                type="course",
+                id=row.id,
+                label=f"{row.subject} · {row.class_name}",
+                subtitle=f"{days.get(row.day, row.day)} · {row.start_time:%H:%M}–{row.end_time:%H:%M}",
+            )
+            for row in course_rows
         )
     return TeacherSearchResponse(results=results)

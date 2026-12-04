@@ -50,3 +50,12 @@ d'emploi du temps actifs ou autonomes (sans en-tête), évaluations détenues
 par le profil ; aucun identifiant enseignant fourni par le client. Quatre
 résultats par fournisseur, pas de notes, d'élèves ni de coordonnées.
 Corps JSON, no-store, exclusion Sentry comme la recherche administrative.
+
+Lot 31 : fournisseur élèves sous attendance:read, uniquement inscriptions
+validées non archivées de l'année courante et classes affectées via créneaux
+actifs ou autonomes. Recherche par nom ou matricule, sans renvoyer le
+matricule, les notes ou les coordonnées. Fournisseur cours sous timetable:read,
+créneaux personnels avec matière, classe, jour et horaires. Quatre résultats
+par catégorie (16 maximum). Aucun accès administratif ni changement des droits
+existants. Tests SQL des affectations, archives, annulations et permissions.
+Correction de l'ordre des imports du lot 30 et du jour de la fixture.

@@ -15,7 +15,6 @@ from app.core.dependencies import (
 from app.core.exceptions import PermissionDeniedError
 from app.repositories.teacher_spotlight_repository import search_teacher_records
 from app.schemas.attendance import ClassAttendanceStats
-from app.schemas.teacher_spotlight import TeacherSearchRequest, TeacherSearchResponse
 from app.schemas.teacher_portal import (
     TeacherClassesListResponse,
     TeacherClassRosterResponse,
@@ -23,6 +22,7 @@ from app.schemas.teacher_portal import (
     TeacherScheduleResponse,
     TeacherUpcomingEval,
 )
+from app.schemas.teacher_spotlight import TeacherSearchRequest, TeacherSearchResponse
 from app.schemas.timetable import (
     TeacherAvailabilityCreate,
     TeacherAvailabilityResponse,
@@ -44,7 +44,7 @@ async def search_my_records(
     """Read only: the authenticated account determines the teacher scope."""
     if current_user.auth_method != "jwt":
         raise PermissionDeniedError("Teacher Spotlight")
-    granted = await resolve_permissions(current_user, db, ("timetable:read", "grades:read"))
+    granted = await resolve_permissions(current_user, db, ("timetable:read", "grades:read", "attendance:read"))
     if not granted:
         raise PermissionDeniedError("Teacher Spotlight")
     response.headers["Cache-Control"] = "private, no-store"

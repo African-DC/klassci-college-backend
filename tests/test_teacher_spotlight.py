@@ -1,6 +1,6 @@
 """Real SQL checks for teacher scope and current-year isolation."""
 
-from datetime import date, time
+from datetime import date, datetime, time
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base
 from app.core.exceptions import PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Level, Subject
+from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Evaluation
-from app.models.timetable import TimetableSlot
-from app.models.user import TeacherProfile
+from app.models.timetable import Timetable, TimetableSlot
+from app.models.user import Student, TeacherProfile
 from app.repositories.teacher_spotlight_repository import search_teacher_records
 
 
@@ -44,10 +45,12 @@ async def test_teacher_search_is_scoped_to_profile_year_and_permissions() -> Non
             )
             await db.flush()
             db.add_all(
-                [Class(id=i, name=f"Classe {i}", level_id=1, max_students=40) for i in (1, 2, 3)]
+                [Class(id=i, name=f"Classe {i}", level_id=1, max_students=40) for i in (1, 2, 3, 4)]
             )
             await db.flush()
-            for i, teacher, year in ((1, 1, 1), (2, 2, 1), (3, 1, 2)):
+            db.add(Timetable(id=4, class_id=4, academic_year_id=1, is_active=False))
+            await db.flush()
+            for i, teacher, year in ((1, 1, 1), (2, 2, 1), (3, 1, 2), (4, 1, 1)):
                 db.add(
                     TimetableSlot(
                         id=i,
@@ -55,11 +58,14 @@ async def test_teacher_search_is_scoped_to_profile_year_and_permissions() -> Non
                         teacher_id=teacher,
                         subject_id=1,
                         academic_year_id=year,
-                        day="lundi",
+                        timetable_id=4 if i == 4 else None,
+                        day="monday",
                         start_time=time(8),
                         end_time=time(9),
                     )
                 )
+                if i == 4:
+                    continue
                 db.add(
                     Evaluation(
                         id=i,
@@ -74,16 +80,62 @@ async def test_teacher_search_is_scoped_to_profile_year_and_permissions() -> Non
                         trimester=1,
                     )
                 )
+            for i in range(1, 8):
+                db.add(
+                    Student(
+                        id=i,
+                        first_name="Fictif",
+                        last_name=f"Spot{i}",
+                        enrollment_number=f"SP{i}",
+                        archived_at=datetime(2026, 10, 1) if i == 6 else None,
+                    )
+                )
+            await db.flush()
+            for i, class_id, year in (
+                (1, 1, 1),
+                (2, 2, 1),
+                (3, 1, 2),
+                (4, 4, 1),
+                (5, 1, 1),
+                (6, 1, 1),
+                (7, 1, 1),
+            ):
+                db.add(
+                    Enrollment(
+                        id=i,
+                        student_id=i,
+                        class_id=class_id,
+                        academic_year_id=year,
+                        status=EnrollmentStatus.ANNULE if i == 5 else EnrollmentStatus.VALIDE,
+                        archived_at=datetime(2026, 10, 1) if i == 7 else None,
+                    )
+                )
             await db.commit()
-            grants = {"timetable:read", "grades:read"}
+            grants = {"timetable:read", "grades:read", "attendance:read"}
             result = await search_teacher_records(db, 101, "Classe", grants)
-            assert [(r.type, r.id) for r in result.results] == [("class", 1), ("evaluation", 1)]
+            assert [(r.type, r.id) for r in result.results] == [
+                ("class", 1),
+                ("evaluation", 1),
+                ("course", 1),
+            ]
             result = await search_teacher_records(db, 102, "Classe", grants)
-            assert [(r.type, r.id) for r in result.results] == [("class", 2), ("evaluation", 2)]
+            assert [(r.type, r.id) for r in result.results] == [
+                ("class", 2),
+                ("evaluation", 2),
+                ("course", 2),
+            ]
             result = await search_teacher_records(db, 101, "Classe", {"grades:read"})
             assert [(r.type, r.id) for r in result.results] == [("evaluation", 1)]
             result = await search_teacher_records(db, 101, "Classe", {"timetable:read"})
-            assert [(r.type, r.id) for r in result.results] == [("class", 1)]
+            assert [(r.type, r.id) for r in result.results] == [("class", 1), ("course", 1)]
+            result = await search_teacher_records(db, 101, "Spot", grants)
+            assert [(r.type, r.id, r.class_id) for r in result.results] == [("student", 1, 1)]
+            result = await search_teacher_records(db, 102, "Spot", grants)
+            assert [(r.type, r.id) for r in result.results] == [("student", 2)]
+            result = await search_teacher_records(db, 101, "SP1", {"attendance:read"})
+            assert [r.id for r in result.results] == [1]
+            result = await search_teacher_records(db, 101, "Spot", {"grades:read"})
+            assert result.results == []
             with pytest.raises(PermissionDeniedError):
                 await search_teacher_records(db, 999, "Classe", grants)
     finally:
