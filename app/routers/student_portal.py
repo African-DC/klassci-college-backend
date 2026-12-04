@@ -7,7 +7,10 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db
+from app.core.exceptions import PermissionDeniedError
+from app.repositories.family_spotlight_repository import search_student_records
 from app.routers._pdf_helpers import pdf_response
+from app.schemas.family_spotlight import FamilySearchRequest, FamilySearchResponse
 from app.schemas.attendance import StudentAttendanceResponse
 from app.schemas.student_portal import (
     StudentBulletinsListResponse,
@@ -20,6 +23,19 @@ from app.schemas.student_portal import (
 from app.services import attendance_service, student_portal_service
 
 router = APIRouter(prefix="/student", tags=["student-portal"])
+
+
+@router.post("/search", response_model=FamilySearchResponse)
+async def search_my_records(
+    data: FamilySearchRequest,
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FamilySearchResponse:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await search_student_records(db, current_user.user_id, data.q)
 
 
 @router.get("/dashboard", response_model=StudentDashboardResponse)

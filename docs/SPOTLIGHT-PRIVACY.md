@@ -76,3 +76,12 @@ NOT EXISTS est commun aux compteurs cours et appels ; aucun changement
 aux évaluations. Tests SQL : blocage classe, blocage global, événement non
 bloquant et frontière horaire. Le modèle actuel ne porte pas de date
 ponctuelle ; jours fériés et annulations datées restent hors périmètre.
+
+Lot 35 : POST /parent/search et /student/search JWT uniquement, no-store,
+exclusion Sentry. Parent : profil non archivé associé au compte et jointure
+ParentStudent, élèves non archivés, quatre résultats maximum. Élève : profil
+non archivé associé au compte, notes propres (titre/matière/trimestre sans
+valeur), bulletins propres publiés (année/trimestre sans contenu ni URL PDF),
+quatre par catégorie. Pas de permission administrative ni ID de dossier
+fourni par le client. Les écrans métier restent responsables des contrôles
+d'accès et retenues financières. Les bulletins non publiés restent invisibles.
