@@ -1,5 +1,6 @@
 """Family search constrained to the existing portal ownership relationships."""
 
+import unicodedata
 from datetime import date
 
 from sqlalchemy import func, or_, select
@@ -58,7 +59,94 @@ async def search_parent_records(db: AsyncSession, user_id: int, query: str) -> F
         FamilySearchResult(type="child", id=row.id, label=f"{row.last_name} {row.first_name}")
         for row in rows
     ]
+    results.extend(await _parent_document_results(db, parent_id, query))
     return FamilySearchResponse(results=results)
+
+
+def _document_query(query: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", query.casefold())
+        if not unicodedata.combining(char)
+    )
+
+
+async def _parent_document_results(
+    db: AsyncSession, parent_id: int, query: str
+) -> list[FamilySearchResult]:
+    """Find only linked children's published bulletins or existing document actions."""
+    normalized = _document_query(query)
+    children = (
+        select(Student.id)
+        .join(ParentStudent, ParentStudent.student_id == Student.id)
+        .where(ParentStudent.parent_id == parent_id, Student.archived_at.is_(None))
+    )
+    results: list[FamilySearchResult] = []
+    if "bulletin".startswith(normalized) or normalized == "bulletins":
+        stmt = (
+            select(
+                Bulletin.id,
+                Bulletin.student_id,
+                Bulletin.trimester,
+                AcademicYear.name,
+                Student.first_name,
+                Student.last_name,
+            )
+            .join(Student, Student.id == Bulletin.student_id)
+            .join(AcademicYear, AcademicYear.id == Bulletin.academic_year_id)
+            .where(Bulletin.student_id.in_(children), Bulletin.is_published.is_(True))
+            .order_by(Bulletin.academic_year_id.desc(), Bulletin.trimester.desc(), Bulletin.id.desc())
+            .limit(LIMIT)
+        )
+        for row in (await db.execute(stmt)).all():
+            results.append(
+                FamilySearchResult(
+                    type="child_bulletin",
+                    id=row.id,
+                    child_id=row.student_id,
+                    label=f"Bulletin · Trimestre {row.trimester}",
+                    subtitle=f"{row.last_name} {row.first_name} · {row.name}",
+                )
+            )
+    certificate = normalized == "documents" or "certificat de scolarite".startswith(normalized)
+    attendance = normalized == "documents" or "attestation de frequentation".startswith(normalized)
+    if not (certificate or attendance):
+        return results
+    year = await _current_year(db)
+    if year is None:
+        return results
+    enrolled = (
+        select(Student.id, Student.first_name, Student.last_name)
+        .join(Enrollment, Enrollment.student_id == Student.id)
+        .where(
+            Student.id.in_(children),
+            Enrollment.academic_year_id == year,
+            Enrollment.status == EnrollmentStatus.VALIDE,
+            Enrollment.archived_at.is_(None),
+        )
+        .order_by(Student.last_name_key, Student.first_name_key, Student.id)
+        .limit(LIMIT)
+    )
+    for row in (await db.execute(enrolled)).all():
+        subtitle = f"{row.last_name} {row.first_name} · Conditions à vérifier"
+        if certificate:
+            results.append(
+                FamilySearchResult(
+                    type="certificate",
+                    id=row.id,
+                    label="Certificat de scolarité",
+                    subtitle=subtitle,
+                )
+            )
+        if attendance:
+            results.append(
+                FamilySearchResult(
+                    type="attendance_certificate",
+                    id=row.id,
+                    label="Attestation de fréquentation",
+                    subtitle=subtitle,
+                )
+            )
+    return results
 
 
 async def search_student_records(
@@ -138,7 +226,9 @@ async def _current_year(db: AsyncSession) -> int | None:
     return ids[0] if len(ids) == 1 else None
 
 
-async def parent_suggestions(db: AsyncSession, user_id: int, today: date) -> FamilySuggestionsResponse:
+async def parent_suggestions(
+    db: AsyncSession, user_id: int, today: date
+) -> FamilySuggestionsResponse:
     identity = select(Parent.id).where(Parent.user_id == user_id, Parent.archived_at.is_(None))
     parent_id = (await db.execute(identity)).scalar_one_or_none()
     if parent_id is None:
@@ -172,7 +262,9 @@ async def parent_suggestions(db: AsyncSession, user_id: int, today: date) -> Fam
     )
 
 
-async def student_suggestions(db: AsyncSession, user_id: int, today: date) -> FamilySuggestionsResponse:
+async def student_suggestions(
+    db: AsyncSession, user_id: int, today: date
+) -> FamilySuggestionsResponse:
     identity = select(Student.id).where(Student.user_id == user_id, Student.archived_at.is_(None))
     student_id = (await db.execute(identity)).scalar_one_or_none()
     if student_id is None:

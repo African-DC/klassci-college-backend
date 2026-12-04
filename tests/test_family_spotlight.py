@@ -116,6 +116,12 @@ async def test_family_search_ownership_and_publication() -> None:
             assert [r.id for r in (await search_parent_records(db, 101, "Spot")).results] == [1]
             assert [r.id for r in (await search_parent_records(db, 102, "Spot")).results] == [2]
             assert (await search_parent_records(db, 101, "SP2")).results == []
+            parent_bulletins = await search_parent_records(db, 101, "bulletins")
+            assert [(r.type, r.id, r.child_id) for r in parent_bulletins.results] == [
+                ("child_bulletin", 1, 1)
+            ]
+            other_bulletins = await search_parent_records(db, 102, "bulletins")
+            assert [r.id for r in other_bulletins.results] == [3]
             own = await search_student_records(db, 201, "Devoir")
             assert [(r.type, r.id) for r in own.results] == [("evaluation", 1)]
             assert [r.id for r in (await search_student_records(db, 202, "Math")).results] == [2]
@@ -128,6 +134,7 @@ async def test_family_search_ownership_and_publication() -> None:
                 "id": 1,
                 "label": "Bulletin · Trimestre 1",
                 "subtitle": "2026-2027",
+                "child_id": None,
             }
             with pytest.raises(PermissionDeniedError):
                 await search_student_records(db, 203, "Devoir")
@@ -164,6 +171,14 @@ async def test_family_search_ownership_and_publication() -> None:
                 ]
             )
             await db.commit()
+            certificates = await search_parent_records(db, 101, "certificat de scolarité")
+            assert [(r.type, r.id) for r in certificates.results] == [("certificate", 1)]
+            docs = await search_parent_records(db, 101, "documents")
+            assert [(r.type, r.id) for r in docs.results] == [
+                ("certificate", 1),
+                ("attendance_certificate", 1),
+            ]
+            assert (await search_parent_records(db, 102, "documents")).results == []
             today = date(2026, 10, 1)
             first = await parent_suggestions(db, 101, today)
             second = await parent_suggestions(db, 102, today)

@@ -95,3 +95,12 @@ aujourd'hui ou après avec note personnelle associée, créneaux du jour de
 l'inscription validée courante hors événements récurrents bloquants.
 Pas de calendrier d'échéances financières déduit ni de jour férié inventé.
 Exclusion Sentry et tests SQL de séparation des comptes.
+
+Lot 39 : parent, recherche des bulletins publiés des enfants liés et non
+archivés (métadonnées seulement), et raccourcis certificat de scolarité /
+attestation de fréquentation des enfants avec inscription validée non
+archivée de l'année courante. Aucun PDF généré ni registre de sceaux lu ;
+les raccourcis ne constituent pas des documents déjà émis ni une garantie
+de délivrance. La page existante conserve vérification du lien et retenue
+financière. Quatre enfants maximum et quatre bulletins maximum ; pas de
+reçu dans cette première tranche. Correction Ruff selon diff réel.

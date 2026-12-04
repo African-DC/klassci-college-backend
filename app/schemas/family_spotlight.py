@@ -10,10 +10,13 @@ class FamilySearchRequest(BaseModel):
 
 
 class FamilySearchResult(BaseModel):
-    type: Literal["child", "evaluation", "bulletin"]
+    type: Literal[
+        "child", "evaluation", "bulletin", "child_bulletin", "certificate", "attendance_certificate"
+    ]
     id: int = Field(gt=0, le=9007199254740991)
     label: str
     subtitle: str | None = None
+    child_id: int | None = Field(default=None, gt=0, le=9007199254740991)
 
 
 class FamilySearchResponse(BaseModel):
