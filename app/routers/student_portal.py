@@ -10,8 +10,8 @@ from app.core.dependencies import TokenData, get_current_user, get_tenant_db
 from app.core.exceptions import PermissionDeniedError
 from app.repositories.family_spotlight_repository import search_student_records
 from app.routers._pdf_helpers import pdf_response
-from app.schemas.family_spotlight import FamilySearchRequest, FamilySearchResponse
 from app.schemas.attendance import StudentAttendanceResponse
+from app.schemas.family_spotlight import FamilySearchRequest, FamilySearchResponse
 from app.schemas.student_portal import (
     StudentBulletinsListResponse,
     StudentDashboardResponse,

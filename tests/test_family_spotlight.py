@@ -10,7 +10,10 @@ from app.core.exceptions import PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Level, Subject
 from app.models.grade import Bulletin, Evaluation, Grade
 from app.models.user import Parent, ParentStudent, Student, TeacherProfile
-from app.repositories.family_spotlight_repository import search_parent_records, search_student_records
+from app.repositories.family_spotlight_repository import (
+    search_parent_records,
+    search_student_records,
+)
 
 
 async def test_family_search_ownership_and_publication() -> None:

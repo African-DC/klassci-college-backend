@@ -18,9 +18,7 @@ def _query(value: str) -> str:
     return value if len(value) >= 2 and any(char.isalnum() for char in value) else ""
 
 
-async def search_parent_records(
-    db: AsyncSession, user_id: int, query: str
-) -> FamilySearchResponse:
+async def search_parent_records(db: AsyncSession, user_id: int, query: str) -> FamilySearchResponse:
     identity = select(Parent.id).where(Parent.user_id == user_id, Parent.archived_at.is_(None))
     parent_id = (await db.execute(identity)).scalar_one_or_none()
     if parent_id is None:
@@ -59,12 +57,8 @@ async def search_parent_records(
     )
 
 
-async def search_student_records(
-    db: AsyncSession, user_id: int, query: str
-) -> FamilySearchResponse:
-    identity = select(Student.id).where(
-        Student.user_id == user_id, Student.archived_at.is_(None)
-    )
+async def search_student_records(db: AsyncSession, user_id: int, query: str) -> FamilySearchResponse:
+    identity = select(Student.id).where(Student.user_id == user_id, Student.archived_at.is_(None))
     student_id = (await db.execute(identity)).scalar_one_or_none()
     if student_id is None:
         raise PermissionDeniedError("Family Spotlight")
