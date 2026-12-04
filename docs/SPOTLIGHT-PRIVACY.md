@@ -39,3 +39,14 @@ Le compteur financier exige payments:read ET payments:read:all. Il compte les
 lignes du seau impayes (pending/partial) des inscriptions non clôturées de
 l’année courante, comme le point par catégorie, sans montant ni identifiant.
 Une année absente ou ambiguë donne null. Aucun compteur pour caisse cloisonnée.
+
+## Portail enseignant — lot 30
+
+POST /teacher/search (JWT uniquement, pas de PAT) exige une permission de
+lecture timetable:read ou grades:read et un profil enseignant non archivé
+lié au compte authentifié. Le fournisseur classes exige timetable:read,
+le fournisseur évaluations grades:read. Année courante unique, créneaux
+d'emploi du temps actifs ou autonomes (sans en-tête), évaluations détenues
+par le profil ; aucun identifiant enseignant fourni par le client. Quatre
+résultats par fournisseur, pas de notes, d'élèves ni de coordonnées.
+Corps JSON, no-store, exclusion Sentry comme la recherche administrative.
