@@ -45,16 +45,11 @@ async def search_parent_records(db: AsyncSession, user_id: int, query: str) -> F
         .limit(LIMIT)
     )
     rows = (await db.execute(stmt)).all()
-    return FamilySearchResponse(
-        results=[
-            FamilySearchResult(
-                type="child",
-                id=row.id,
-                label=f"{row.last_name} {row.first_name}",
-            )
-            for row in rows
-        ]
-    )
+    results = [
+        FamilySearchResult(type="child", id=row.id, label=f"{row.last_name} {row.first_name}")
+        for row in rows
+    ]
+    return FamilySearchResponse(results=results)
 
 
 async def search_student_records(db: AsyncSession, user_id: int, query: str) -> FamilySearchResponse:
@@ -95,10 +90,13 @@ async def search_student_records(db: AsyncSession, user_id: int, query: str) -> 
     # Only the existence of an already published bulletin, as in the portal.
     # Never select its average, rank, mention, file URL or withholding amount.
     label = query.casefold()
-    if "bulletin".startswith(label):
+    bulletin_query = query
+    if "bulletin".startswith(label) or label == "bulletins":
         bulletin_query = ""
-    else:
-        bulletin_query = query[9:].strip() if label.startswith("bulletin ") else query
+    elif label.startswith("bulletin "):
+        bulletin_query = query[9:].strip()
+    elif label.startswith("bulletins "):
+        bulletin_query = query[10:].strip()
     bulletins = (
         select(Bulletin.id, Bulletin.trimester, AcademicYear.name)
         .join(AcademicYear, AcademicYear.id == Bulletin.academic_year_id)

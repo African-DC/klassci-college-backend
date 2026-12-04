@@ -116,6 +116,8 @@ async def test_family_search_ownership_and_publication() -> None:
             assert [r.id for r in (await search_student_records(db, 202, "Math")).results] == [2]
             bulletin = await search_student_records(db, 201, "bulletin")
             assert [r.id for r in bulletin.results] == [1]
+            plural = await search_student_records(db, 201, "bulletins")
+            assert plural == bulletin
             assert bulletin.results[0].model_dump() == {
                 "type": "bulletin",
                 "id": 1,
