@@ -138,9 +138,7 @@ async def _current_year(db: AsyncSession) -> int | None:
     return ids[0] if len(ids) == 1 else None
 
 
-async def parent_suggestions(
-    db: AsyncSession, user_id: int, today: date
-) -> FamilySuggestionsResponse:
+async def parent_suggestions(db: AsyncSession, user_id: int, today: date) -> FamilySuggestionsResponse:
     identity = select(Parent.id).where(Parent.user_id == user_id, Parent.archived_at.is_(None))
     parent_id = (await db.execute(identity)).scalar_one_or_none()
     if parent_id is None:
@@ -174,9 +172,7 @@ async def parent_suggestions(
     )
 
 
-async def student_suggestions(
-    db: AsyncSession, user_id: int, today: date
-) -> FamilySuggestionsResponse:
+async def student_suggestions(db: AsyncSession, user_id: int, today: date) -> FamilySuggestionsResponse:
     identity = select(Student.id).where(Student.user_id == user_id, Student.archived_at.is_(None))
     student_id = (await db.execute(identity)).scalar_one_or_none()
     if student_id is None:

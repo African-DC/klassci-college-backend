@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db
 from app.core.exceptions import PermissionDeniedError
 from app.repositories.family_spotlight_repository import (
-    student_suggestions,
     search_student_records,
+    student_suggestions,
 )
 from app.routers._pdf_helpers import pdf_response
 from app.schemas.attendance import StudentAttendanceResponse
