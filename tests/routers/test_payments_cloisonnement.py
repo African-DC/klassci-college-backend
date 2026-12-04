@@ -499,16 +499,36 @@ def test_le_comptable_voit_tous_les_encaisseurs(comptable: TestClient) -> None:
         ("/payments/1/receipt", "get_payment_receipt_pdf"),
     ],
 )
+@pytest.mark.parametrize(
+    "client_name,expected_cashier", [("caissiere", CAISSIERE.user_id), ("comptable", None)]
+)
 def test_detail_and_receipt_forward_cashier_scope(
-    caissiere: TestClient, comptable: TestClient, path: str, service: str
+    request: pytest.FixtureRequest,
+    client_name: str,
+    expected_cashier: int | None,
+    path: str,
+    service: str,
 ) -> None:
+    client = request.getfixturevalue(client_name)
     result = VERSEMENT if service == "get_payment" else b"%PDF-1.4"
     with patch(
         f"app.routers.payments.payment_service.{service}",
         new_callable=AsyncMock,
         return_value=result,
     ) as load:
-        assert caissiere.get(path).status_code == 200
-        assert load.await_args.kwargs["received_by"] == CAISSIERE.user_id
-        assert comptable.get(path).status_code == 200
-        assert load.await_args.kwargs["received_by"] is None
+        assert client.get(path).status_code == 200
+        assert load.await_args.kwargs["received_by"] == expected_cashier
+
+
+@pytest.mark.parametrize("path", ["/payments/1", "/payments/1/receipt"])
+def test_detail_and_receipt_require_read(sans_droit: TestClient, path: str) -> None:
+    with (
+        patch("app.routers.payments.payment_service.get_payment", new_callable=AsyncMock) as detail,
+        patch(
+            "app.routers.payments.payment_service.get_payment_receipt_pdf",
+            new_callable=AsyncMock,
+        ) as receipt,
+    ):
+        assert sans_droit.get(path).status_code == 403
+        detail.assert_not_awaited()
+        receipt.assert_not_awaited()

@@ -567,11 +567,13 @@ async def get_payment_receipt(
         can_read_all=can_read_all,
         current_user_id=current_user.user_id,
     )
-    return await pdf_response(
+    response = await pdf_response(
         lambda: payment_service.get_payment_receipt_pdf(db, payment_id, received_by=received_by),
         filename=f"recu_{payment_id}.pdf",
         error_context=f"reçu paiement {payment_id}",
     )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @router.post("/{payment_id}/validate", response_model=PaymentResponse)
@@ -644,6 +646,7 @@ async def reallocate_payment(
 @router.get("/{payment_id}", response_model=PaymentResponse)
 async def get_payment(
     payment_id: int,
+    response: Response,
     current_user: TokenData = Depends(get_current_user),
     can_read_all: bool = has_permission("payments:read:all"),
     _read: None = audit_read("payment", param="payment_id"),
@@ -656,4 +659,5 @@ async def get_payment(
         can_read_all=can_read_all,
         current_user_id=current_user.user_id,
     )
+    response.headers["Cache-Control"] = "private, no-store"
     return await payment_service.get_payment(db, payment_id, received_by=received_by)
