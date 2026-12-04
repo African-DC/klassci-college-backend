@@ -65,7 +65,8 @@ async def search_parent_records(db: AsyncSession, user_id: int, query: str) -> F
 
 def _document_query(query: str) -> str:
     return "".join(
-        char for char in unicodedata.normalize("NFD", query.casefold())
+        char
+        for char in unicodedata.normalize("NFD", query.casefold())
         if not unicodedata.combining(char)
     )
 
@@ -94,7 +95,9 @@ async def _parent_document_results(
             .join(Student, Student.id == Bulletin.student_id)
             .join(AcademicYear, AcademicYear.id == Bulletin.academic_year_id)
             .where(Bulletin.student_id.in_(children), Bulletin.is_published.is_(True))
-            .order_by(Bulletin.academic_year_id.desc(), Bulletin.trimester.desc(), Bulletin.id.desc())
+            .order_by(
+                Bulletin.academic_year_id.desc(), Bulletin.trimester.desc(), Bulletin.id.desc()
+            )
             .limit(LIMIT)
         )
         for row in (await db.execute(stmt)).all():
