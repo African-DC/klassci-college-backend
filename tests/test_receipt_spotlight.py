@@ -53,7 +53,9 @@ async def test_receipt_scope_and_status() -> None:
             preview = await receipt_preview(db, 1, 101, can_read_all=False)
             assert preview.label == "Reçu · REC-TEST-1"
             assert [field.label for field in preview.fields] == [
-                "Référence", "Date du versement", "Statut"
+                "Référence",
+                "Date du versement",
+                "Statut",
             ]
     finally:
         await engine.dispose()
