@@ -1,16 +1,23 @@
 """Bounded, current-year teacher search; never use administrative providers."""
 
-from sqlalchemy import or_, select
+from datetime import datetime
+
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Subject
+from app.models.attendance import AttendanceContext, AttendanceRecord
 from app.models.enrollment import Enrollment, EnrollmentStatus
-from app.models.grade import Evaluation
+from app.models.grade import Evaluation, Grade, GradeStatus
 from app.models.timetable import Timetable, TimetableSlot
 from app.models.user import Student, TeacherProfile
 from app.repositories.search_repository import prefix, student_exact_name_order, student_predicates
-from app.schemas.teacher_spotlight import TeacherSearchResponse, TeacherSearchResult
+from app.schemas.teacher_spotlight import (
+    TeacherSearchResponse,
+    TeacherSearchResult,
+    TeacherSuggestionsResponse,
+)
 from app.services.search_class_aliases import class_prefixes
 
 LIMIT = 4
@@ -177,3 +184,69 @@ async def search_teacher_records(
                 )
             )
     return TeacherSearchResponse(results=results)
+
+
+async def teacher_suggestions(
+    db: AsyncSession, user_id: int, granted: set[str], now: datetime
+) -> TeacherSuggestionsResponse:
+    """Read fresh counts; None means no permission or no unambiguous school year."""
+    identity = select(TeacherProfile.id).where(
+        TeacherProfile.user_id == user_id, TeacherProfile.archived_at.is_(None)
+    )
+    teacher_id = (await db.execute(identity)).scalar_one_or_none()
+    if teacher_id is None:
+        raise PermissionDeniedError("Teacher Spotlight")
+
+    today = now.date()
+    years = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+    year_ids = (await db.execute(years)).scalars().all()
+    if len(year_ids) != 1:
+        return TeacherSuggestionsResponse()
+
+    year_id = year_ids[0]
+    result = TeacherSuggestionsResponse()
+    weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    today_slots = (
+        select(TimetableSlot.id, TimetableSlot.class_id)
+        .outerjoin(Timetable, Timetable.id == TimetableSlot.timetable_id)
+        .where(
+            TimetableSlot.teacher_id == teacher_id,
+            TimetableSlot.academic_year_id == year_id,
+            TimetableSlot.day == weekdays[now.weekday()],
+            or_(TimetableSlot.timetable_id.is_(None), Timetable.is_active.is_(True)),
+        )
+        .subquery()
+    )
+    if "timetable:read" in granted:
+        stmt = select(func.count()).select_from(today_slots)
+        result.today_course_count = (await db.execute(stmt)).scalar_one()
+
+    if "grades:read" in granted:
+        stmt = (
+            select(func.count(func.distinct(Evaluation.id)))
+            .join(Grade, Grade.evaluation_id == Evaluation.id)
+            .where(
+                Evaluation.teacher_id == teacher_id,
+                Evaluation.academic_year_id == year_id,
+                Evaluation.date <= today,
+                Grade.status.in_([GradeStatus.PENDING, GradeStatus.RETAKE_ALLOWED]),
+            )
+        )
+        result.pending_evaluation_count = (await db.execute(stmt)).scalar_one()
+
+    if "attendance:read" in granted:
+        recorded_classes = (
+            select(AttendanceContext.context_id)
+            .join(AttendanceRecord, AttendanceRecord.context_id == AttendanceContext.id)
+            .where(
+                AttendanceContext.entity_type == "class",
+                AttendanceContext.academic_year_id == year_id,
+                AttendanceContext.date == today,
+            )
+        )
+        stmt = select(func.count(func.distinct(today_slots.c.class_id))).where(
+            today_slots.c.class_id.not_in(recorded_classes)
+        )
+        result.classes_without_call_count = (await db.execute(stmt)).scalar_one()
+
+    return result

@@ -19,3 +19,9 @@ class TeacherSearchResult(BaseModel):
 
 class TeacherSearchResponse(BaseModel):
     results: list[TeacherSearchResult]
+
+
+class TeacherSuggestionsResponse(BaseModel):
+    today_course_count: int | None = Field(default=None, ge=0)
+    pending_evaluation_count: int | None = Field(default=None, ge=0)
+    classes_without_call_count: int | None = Field(default=None, ge=0)

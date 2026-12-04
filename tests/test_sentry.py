@@ -66,6 +66,7 @@ def test_spotlight_payloads_never_leave_sentry() -> None:
         "https://school.example/admin/search/",
         "https://school.example/admin/search/suggestions",
         "https://school.example/api/teacher/search",
+        "https://school.example/api/teacher/search/suggestions",
     ):
         event = {
             "request": {"url": url, "data": {"q": "Nom fictif"}},

@@ -59,3 +59,13 @@ créneaux personnels avec matière, classe, jour et horaires. Quatre résultats
 par catégorie (16 maximum). Aucun accès administratif ni changement des droits
 existants. Tests SQL des affectations, archives, annulations et permissions.
 Correction de l'ordre des imports du lot 30 et du jour de la fixture.
+
+Lot 33 : GET /teacher/search/suggestions, JWT et permissions fraîches par
+fournisseur, année courante unique, enseignant dérivé du compte. Compteurs
+nullable (non autorisé ou année ambiguë), cours hebdomadaires du jour UTC
+(heure ivoirienne), évaluations datées au plus tard aujourd'hui avec statut
+pending ou retake_allowed, classes du jour sans enregistrement de présence.
+Un appel partiel n'est pas déclaré absent ; les cours planifiés ne tiennent
+pas encore compte des annulations ponctuelles ni des jours fériés. Aucune
+écriture, aucun détail élève, no-store et exclusion Sentry. Tests SQL et
+recette inter-tenant attendus.

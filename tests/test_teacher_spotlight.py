@@ -1,6 +1,6 @@
 """Real SQL checks for teacher scope and current-year isolation."""
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -8,11 +8,15 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base
 from app.core.exceptions import PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Level, Subject
+from app.models.attendance import AttendanceContext, AttendanceRecord
 from app.models.enrollment import Enrollment, EnrollmentStatus
-from app.models.grade import Evaluation
+from app.models.grade import Evaluation, Grade
 from app.models.timetable import Timetable, TimetableSlot
 from app.models.user import Student, TeacherProfile
-from app.repositories.teacher_spotlight_repository import search_teacher_records
+from app.repositories.teacher_spotlight_repository import (
+    search_teacher_records,
+    teacher_suggestions,
+)
 
 
 async def test_teacher_search_is_scoped_to_profile_year_and_permissions() -> None:
@@ -138,5 +142,47 @@ async def test_teacher_search_is_scoped_to_profile_year_and_permissions() -> Non
             assert result.results == []
             with pytest.raises(PermissionDeniedError):
                 await search_teacher_records(db, 999, "Classe", grants)
+
+            db.add_all(
+                [
+                    Grade(id=1, evaluation_id=1, student_id=1, status="pending"),
+                    Grade(id=2, evaluation_id=1, student_id=5, status="retake_allowed"),
+                    Grade(id=3, evaluation_id=2, student_id=2, status="absent", value=0),
+                    Grade(id=4, evaluation_id=3, student_id=3, status="pending"),
+                    AttendanceContext(
+                        id=1,
+                        entity_type="class",
+                        context_id=2,
+                        date=date(2026, 10, 5),
+                        academic_year_id=1,
+                    ),
+                ]
+            )
+            await db.flush()
+            db.add(AttendanceRecord(id=1, context_id=1, student_id=2, status="present"))
+            await db.commit()
+            monday = datetime(2026, 10, 5, 7, tzinfo=UTC)
+            own = await teacher_suggestions(db, 101, grants, monday)
+            assert own.model_dump() == {
+                "today_course_count": 1,
+                "pending_evaluation_count": 1,
+                "classes_without_call_count": 1,
+            }
+            other = await teacher_suggestions(db, 102, grants, monday)
+            assert other.model_dump() == {
+                "today_course_count": 1,
+                "pending_evaluation_count": 0,
+                "classes_without_call_count": 0,
+            }
+            restricted = await teacher_suggestions(db, 101, {"grades:read"}, monday)
+            assert restricted.model_dump() == {
+                "today_course_count": None,
+                "pending_evaluation_count": 1,
+                "classes_without_call_count": None,
+            }
+            sunday = datetime(2026, 10, 4, 7, tzinfo=UTC)
+            assert (await teacher_suggestions(db, 101, grants, sunday)).today_course_count == 0
+            with pytest.raises(PermissionDeniedError):
+                await teacher_suggestions(db, 999, grants, monday)
     finally:
         await engine.dispose()

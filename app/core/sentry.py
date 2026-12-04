@@ -74,7 +74,13 @@ def _strip_sensitive_data(event: dict[str, Any], _hint: dict[str, Any]) -> dict[
     except ValueError:
         path = ""
     if path.endswith(
-        ("/admin/search", "/admin/search/preview", "/admin/search/suggestions", "/teacher/search")
+        (
+            "/admin/search",
+            "/admin/search/preview",
+            "/admin/search/suggestions",
+            "/teacher/search",
+            "/teacher/search/suggestions",
+        )
     ):
         # Drop the event entirely: a partial scrub cannot guarantee that a
         # captured exception, SQL binding or custom tag contains no pupil name.
