@@ -219,7 +219,7 @@ async def resolve_permissions(
 
     from app.repositories.permission_repository import list_user_permissions
 
-    granted = await list_user_permissions(db, current_user.user_id)
+    granted = await list_user_permissions(db, current_user.user_id, slugs=permission_slugs)
     return set(permission_slugs).intersection(granted)
 
 

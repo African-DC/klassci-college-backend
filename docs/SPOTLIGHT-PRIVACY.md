@@ -171,3 +171,13 @@ Durées de phases permissions, fournisseurs, compteurs et handler total ;
 aucun identifiant, nom, paramètre SQL ou résultat. Authentification, middleware,
 transport et sérialisation sont hors handler, le résidu n'est pas une mesure
 pure d'authentification. Aucun changement de permission ni cache ajouté.
+
+Lot 48 : lot 47 vert 2391 tests, 18 E2E, 2100/2100 HTTP, 60/60 health.
+P95 globaux 85,06 / 96,93 / 90,29 / 283,50 / 306,85 / 340,29 / 297,24 ms.
+P95 handler 22,87 / 36,39 / 24,01 / 13,47 / 57,92 / 238,38 / 64,73 ms.
+Lenteurs hors handler importantes ; phase permissions bornée désormais en SQL
+par slugs demandés (même jointure et vérification fraîche, PAT inchangé).
+Événements récurrents : recherche explicite « événement <titre> » ou « événements »,
+année courante, 4 max, préfixe littéral, permission timetable:read à chaque
+recherche et aperçu, sans mutation. L'indexation intégrale PDF est hors MVP
+selon epic #587. Mesure réelle et tests restent requis.

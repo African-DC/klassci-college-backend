@@ -24,11 +24,15 @@ async def check_user_permission(db: AsyncSession, user_id: int, slug: str) -> bo
     return bool(result.scalar())
 
 
-async def list_user_permissions(db: AsyncSession, user_id: int) -> list[str]:
+async def list_user_permissions(
+    db: AsyncSession, user_id: int, *, slugs: tuple[str, ...] | None = None
+) -> list[str]:
     """Retourne la liste des slugs de permissions effectives de l'utilisateur.
 
-    Utilisé par l'endpoint /auth/me/permissions pour le gating UI côté FE.
+    Utilisé par /auth/me/permissions ; les appels bornés filtrent en SQL.
     """
+    if slugs is not None and not slugs:
+        return []
     stmt = (
         select(Permission.slug)
         .distinct()
@@ -37,6 +41,8 @@ async def list_user_permissions(db: AsyncSession, user_id: int) -> list[str]:
         .where(UserRole.user_id == user_id)
         .order_by(Permission.slug)
     )
+    if slugs is not None:
+        stmt = stmt.where(Permission.slug.in_(slugs))
     result = await db.execute(stmt)
     return [row[0] for row in result.all()]
 

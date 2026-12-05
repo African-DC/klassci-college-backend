@@ -14,6 +14,7 @@ from app.core.dependencies import (
 from app.core.exceptions import PermissionDeniedError
 from app.repositories.attendance_repository import count_class_absences
 from app.repositories.enrollment_repository import count_current_review_enrollments
+from app.repositories.event_spotlight_repository import event_preview, event_reference, search_events
 from app.repositories.grades_repository import count_current_pending_evaluations
 from app.repositories.receipt_spotlight_repository import (
     receipt_preview,
@@ -72,6 +73,17 @@ async def search(
         timing.mark("receipts")
         timing.finish()
         return SearchResponse(results=receipts)
+    event = event_reference(data.q)
+    if data.types == ["event"] or (data.types is None and event is not None):
+        granted = await dependencies.resolve_permissions(current_user, db, ("timetable:read",))
+        timing.mark("permissions")
+        if "timetable:read" not in granted:
+            raise PermissionDeniedError("timetable:read")
+        response.headers["Cache-Control"] = "private, no-store"
+        events = await search_events(db, event if event is not None else data.q.strip())
+        timing.mark("events")
+        timing.finish()
+        return SearchResponse(results=events)
     granted = await dependencies.resolve_permissions(
         current_user, db, tuple(PREVIEW_PERMISSIONS.values())
     )
@@ -154,6 +166,11 @@ async def preview(
         return await receipt_preview(
             db, data.id, current_user.user_id, can_read_all="payments:read:all" in granted
         )
+    if data.type == "event":
+        if not await dependencies.resolve_permission(current_user, db, "timetable:read"):
+            raise PermissionDeniedError("timetable:read")
+        response.headers["Cache-Control"] = "private, no-store"
+        return await event_preview(db, data.id)
     permission = PREVIEW_PERMISSIONS[data.type]
     if not await dependencies.resolve_permission(current_user, db, permission):
         raise PermissionDeniedError(permission)

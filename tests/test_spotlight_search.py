@@ -212,7 +212,7 @@ async def test_bulk_permissions_use_one_fresh_read_and_intersect_slugs() -> None
             ["admin:classes:read"],
         ]
         assert await resolve_permissions(user, db, slugs) == {"admin:students:read"}
-        permissions.assert_awaited_once_with(db, 1)
+        permissions.assert_awaited_once_with(db, 1, slugs=slugs)
         assert await resolve_permissions(user, db, slugs) == {"admin:classes:read"}
         assert permissions.await_count == 2
 
@@ -276,3 +276,39 @@ def test_spotlight_timing_is_test_only_and_opt_in() -> None:
             assert ", handler;dur=" in header
         else:
             assert "Server-Timing" not in response.headers
+
+
+def test_events_require_timetable_permission(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_events", new_callable=AsyncMock) as events,
+    ):
+        permission.return_value = {"admin:students:read"}
+        denied = client.post("/admin/search", json={"q": "événement Récréation"})
+        assert denied.status_code == 403
+        events.assert_not_awaited()
+        permission.return_value = {"timetable:read"}
+        events.return_value = [SearchResult(type="event", id=1, label="Récréation")]
+        allowed = client.post("/admin/search", json={"q": "événement Récréation"})
+        assert allowed.status_code == 200
+        assert allowed.headers["Cache-Control"] == "private, no-store"
+        events.assert_awaited_once()
+        assert allowed.json()["results"][0]["type"] == "event"
+
+
+async def test_bounded_permissions_are_filtered_in_sql() -> None:
+    from app.repositories.permission_repository import list_user_permissions
+
+    db = AsyncMock()
+    result = await list_user_permissions(db, 1, slugs=())
+    assert result == []
+    db.execute.assert_not_awaited()
+    # Inspect the exact statement rather than only the Python intersection.
+    from unittest.mock import MagicMock
+
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.all.return_value = [("timetable:read",)]
+    assert await list_user_permissions(db, 1, slugs=("timetable:read",)) == ["timetable:read"]
+    stmt = db.execute.await_args.args[0]
+    sql = str(stmt.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "permissions.slug IN ('timetable:read')" in sql
