@@ -118,3 +118,15 @@ Une lecture SQL au lieu de deux pour ce chemin ; aucune concurrence de session,
 aucun cache, aucune modification des permissions ou des limites. Les recherches
 classe seule et non chiffrées restent inchangées. Tests MySQL d’équivalence,
 ordre et limite, et tests d’autorisation. Gain HTTP à mesurer sur la même recette.
+
+## Lot 55 — fondation du flag tenant
+
+Migration 0094 : booléen spotlight_remote_enabled dans school_settings,
+désactivé par défaut, upgrade/downgrade idempotents. GET /auth/me/spotlight
+lit uniquement la base de la session authentifiée et renvoie un booléen
+sans cache HTTP ; singleton absent ou ambigu => false. Le réglage est exclu
+des compositors PDF et n'est pas ajouté aux payloads de modification scolaires.
+Tests du contrat et de la lecture restrictive. Ce lot n'active aucun tenant :
+la commande d'administration auditée, le contrôle serveur des fournisseurs et
+le raccordement frontend restent nécessaires avant le pilote. Ne pas interpréter
+le nouveau champ comme un mécanisme de blocage opérationnel à ce stade.

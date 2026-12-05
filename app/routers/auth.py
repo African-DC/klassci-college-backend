@@ -2,17 +2,20 @@
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Cookie, Depends, Request, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db
 from app.core.exceptions import UnauthorizedError
 from app.core.redis import get_redis
+from app.models.academic import SchoolSettings
 from app.repositories.user_repository import get_user_by_id, get_user_full_name
 from app.schemas.auth import (
     ChangePasswordRequest,
     LoginRequest,
     RefreshResponse,
+    SpotlightCapabilityResponse,
     TokenResponse,
     UserMeResponse,
 )
@@ -160,3 +163,17 @@ async def my_permissions(
     from app.repositories.permission_repository import list_user_permissions
 
     return await list_user_permissions(db, current_user.user_id)
+
+
+@router.get("/me/spotlight", response_model=SpotlightCapabilityResponse)
+async def my_spotlight_capability(
+    response: Response,
+    _current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> SpotlightCapabilityResponse:
+    """Read the pilot flag only from the authenticated tenant's database."""
+    response.headers["Cache-Control"] = "private, no-store"
+    stmt = select(SchoolSettings.spotlight_remote_enabled).limit(2)
+    values = (await db.execute(stmt)).scalars().all()
+    # Missing or ambiguous settings must never enable the pilot.
+    return SpotlightCapabilityResponse(remote_enabled=len(values) == 1 and values[0] is True)

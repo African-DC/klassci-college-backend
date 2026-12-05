@@ -341,6 +341,10 @@ class SchoolSettings(Base, TimestampMixin):
     day_end_hour: Mapped[int] = mapped_column(
         Integer, nullable=False, default=17, server_default="17"
     )
+    # Spotlight remote pilot: explicit opt-in per tenant, never enabled by default.
+    spotlight_remote_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     # Notification settings (canaux + types)
     notify_by_email: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
