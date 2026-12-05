@@ -147,3 +147,17 @@ comparables ; ces sous-phases sont imbriquées, ne pas les additionner au
 handler ni aux résidus. Aucun changement de filtre, requête SQL, pool,
 authentification ou classement. Nouveau benchmark nécessaire pour identifier
 une optimisation justifiée.
+
+## Lot 67 — acquisition de connexion et identité JWT
+
+Run 47572905769, pool baseline : P95 mixte 254,30 ms, auth 177,89 ms,
+construction SQL 3,99 ms, execute/fetch 29,13 ms, classement 0,11 ms.
+Candidat : mixte 270,84 ms, auth 59,97 ms ; 2/7 scénarios stables pour
+chaque profil. Les percentiles marginaux ne démontrent pas une cause.
+En mode test opt-in seulement, après validation du JWT et du tenant, la
+session acquiert explicitement sa connexion avant le SELECT d'identité.
+Mesures imbriquées auth_checkout (attente, création/pre-ping éventuels,
+ordonnancement) et auth_identity (projection et exécution). Même transaction,
+aucune nouvelle lecture, aucun cache, aucun changement PAT ou production.
+Le benchmark isole aussi les phases des 5 % de requêtes HTTP les plus lentes
+par scénario et passage. Pas de soustraction de P95 ni de preuve d'un gain.

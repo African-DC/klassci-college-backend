@@ -196,3 +196,54 @@ async def test_auth_identity_projects_only_required_columns() -> None:
     assert 42 in stmt.compile().params.values()
     result.one_or_none.return_value = None
     assert await get_auth_identity(db, 42) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environment", "enabled"), [("test", True), ("test", False), ("production", True)]
+)
+async def test_jwt_checkout_measurement_is_opt_in(environment, enabled) -> None:
+    from app.repositories.user_repository import AuthIdentity
+
+    db = AsyncMock()
+    context = current_tenant_id.set("lycee-x")
+    try:
+        with (
+            patch("app.services.spotlight_timing.settings.APP_ENV", environment),
+            patch("app.services.spotlight_timing.settings.SPOTLIGHT_TIMING_ENABLED", enabled),
+            patch(
+                "app.repositories.user_repository.get_auth_identity",
+                new_callable=AsyncMock,
+                return_value=AuthIdentity("user@test.com", "admin", True),
+            ) as lookup,
+        ):
+            result = await get_current_user(token=_make_token(), db=db)
+            lookup.assert_awaited_once_with(db, 1)
+            if environment == "test" and enabled:
+                db.connection.assert_awaited_once_with()
+                assert result.auth_checkout_ms is not None
+                assert result.auth_identity_ms is not None
+                assert result.auth_checkout_ms >= 0
+                assert result.auth_identity_ms >= 0
+            else:
+                db.connection.assert_not_awaited()
+                assert result.auth_checkout_ms is None
+                assert result.auth_identity_ms is None
+    finally:
+        current_tenant_id.reset(context)
+
+
+@pytest.mark.asyncio
+async def test_invalid_jwt_does_not_checkout_even_in_timing_mode() -> None:
+    db = AsyncMock()
+    context = current_tenant_id.set("other-school")
+    try:
+        with (
+            patch("app.services.spotlight_timing.settings.APP_ENV", "test"),
+            patch("app.services.spotlight_timing.settings.SPOTLIGHT_TIMING_ENABLED", True),
+            pytest.raises(UnauthorizedError, match="tenant mismatch"),
+        ):
+            await get_current_user(token=_make_token(), db=db)
+        db.connection.assert_not_awaited()
+    finally:
+        current_tenant_id.reset(context)

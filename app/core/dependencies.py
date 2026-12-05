@@ -34,6 +34,8 @@ class TokenData:
     pat_id: int | None = None
     pat_scopes: list[str] = field(default_factory=list)
     auth_duration_ms: float | None = field(default=None, repr=False, compare=False)
+    auth_checkout_ms: float | None = field(default=None, repr=False, compare=False)
+    auth_identity_ms: float | None = field(default=None, repr=False, compare=False)
     tenant_gate_duration_ms: float | None = field(default=None, repr=False, compare=False)
 
 
@@ -89,7 +91,18 @@ async def _authenticate_jwt(token: str, db: AsyncSession) -> TokenData:
 
     from app.repositories.user_repository import get_auth_identity
 
-    user = await get_auth_identity(db, user_id)
+    checkout_ms = identity_ms = None
+    if timing_enabled():
+        # Explicit checkout only in opted-in test environments. The same
+        # session/transaction would otherwise acquire on the identity SELECT.
+        started = perf_counter()
+        await db.connection()
+        checkout_ms = (perf_counter() - started) * 1000
+        started = perf_counter()
+        user = await get_auth_identity(db, user_id)
+        identity_ms = (perf_counter() - started) * 1000
+    else:
+        user = await get_auth_identity(db, user_id)
     if not user or not user.is_active:
         raise UnauthorizedError("User not found or inactive")
 
@@ -103,6 +116,8 @@ async def _authenticate_jwt(token: str, db: AsyncSession) -> TokenData:
         tenant_id=token_tenant,
         email=payload.get("email", ""),
         auth_method="jwt",
+        auth_checkout_ms=checkout_ms,
+        auth_identity_ms=identity_ms,
     )
 
 

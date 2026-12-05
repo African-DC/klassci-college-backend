@@ -18,13 +18,20 @@ class SpotlightTiming:
         *,
         auth_ms: float | None = None,
         tenant_gate_ms: float | None = None,
+        auth_checkout_ms: float | None = None,
+        auth_identity_ms: float | None = None,
     ) -> None:
         self.response = response
         self.enabled = timing_enabled()
         self.started = self.previous = perf_counter() if self.enabled else 0.0
         self.phases: list[str] = []
         if self.enabled:
-            for phase, duration in (("auth", auth_ms), ("tenant_gate", tenant_gate_ms)):
+            for phase, duration in (
+                ("auth", auth_ms),
+                ("tenant_gate", tenant_gate_ms),
+                ("auth_checkout", auth_checkout_ms),
+                ("auth_identity", auth_identity_ms),
+            ):
                 if duration is not None:
                     self.phases.append(f"{phase};dur={duration:.2f}")
 

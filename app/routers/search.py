@@ -65,6 +65,8 @@ async def search(
         response,
         auth_ms=current_user.auth_duration_ms,
         tenant_gate_ms=current_user.tenant_gate_duration_ms,
+        auth_checkout_ms=current_user.auth_checkout_ms,
+        auth_identity_ms=current_user.auth_identity_ms,
     )
     reference = receipt_reference(data.q)
     if data.types == ["receipt"] or (data.types is None and reference is not None):
@@ -219,6 +221,8 @@ async def suggestions(
         response,
         auth_ms=current_user.auth_duration_ms,
         tenant_gate_ms=current_user.tenant_gate_duration_ms,
+        auth_checkout_ms=current_user.auth_checkout_ms,
+        auth_identity_ms=current_user.auth_identity_ms,
     )
     review_required = ("enrollments:read", "enrollments:validate")
     absence_required = ("attendance:read", "admin:students:read")
