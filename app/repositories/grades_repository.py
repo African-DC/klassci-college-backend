@@ -251,7 +251,9 @@ async def count_current_pending_evaluations(
         )
         .exists()
     )
-    stmt = select(func.count(Evaluation.id)).where(Evaluation.academic_year_id == academic_year_id, pending)
+    stmt = select(func.count(Evaluation.id)).where(
+        Evaluation.academic_year_id == academic_year_id, pending
+    )
     return int((await db.execute(stmt)).scalar_one())
 
 
