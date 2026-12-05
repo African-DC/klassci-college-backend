@@ -16,6 +16,7 @@ from app.repositories.search_repository import (
 )
 from app.routers.search import search
 from app.schemas.search import SearchRequest, SearchResult
+from app.services.spotlight_timing import SpotlightTiming
 
 
 def test_literal_prefix() -> None:
@@ -255,3 +256,23 @@ async def test_digit_batch_receives_only_authorized_requested_directories() -> N
         )
         batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"})
         assert [row.type for row in result.results] == ["student", "class", "enrollment"]
+
+
+def test_spotlight_timing_is_test_only_and_opt_in() -> None:
+    for environment, enabled in (("production", True), ("test", False), ("test", True)):
+        response = Response()
+        with (
+            patch("app.services.spotlight_timing.settings.APP_ENV", environment),
+            patch("app.services.spotlight_timing.settings.SPOTLIGHT_TIMING_ENABLED", enabled),
+        ):
+            timing = SpotlightTiming(response)
+            timing.mark("permissions")
+            timing.mark("directories")
+            timing.finish()
+        if environment == "test" and enabled:
+            header = response.headers["Server-Timing"]
+            assert header.startswith("permissions;dur=")
+            assert ", directories;dur=" in header
+            assert ", handler;dur=" in header
+        else:
+            assert "Server-Timing" not in response.headers

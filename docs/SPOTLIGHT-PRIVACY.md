@@ -162,3 +162,12 @@ Ajout de l'équivalence batch/individuel sur MySQL réel aux volumes existants
 1k/5k/20k : matricule, préfixe chiffré et classe ; sous-ensemble autorisé.
 Pas de nouveau changement du parcours de production tant que la régression
 HTTP n'est pas attribuée : les scénarios inchangés ralentissent également.
+
+Lot 47 : lot 46 vert 2390 tests, 18 E2E, 2100/2100 HTTP, 60/60 health.
+P95 globaux : 101,48 / 111,37 / 206,12 / 85,22 / 292,28 / 304,38 / 134,39 ms.
+4/7 globaux, 3/7 stables sur trois passages (47457136484). Instrumentation
+Server-Timing exclusivement APP_ENV=test + SPOTLIGHT_TIMING_ENABLED=true.
+Durées de phases permissions, fournisseurs, compteurs et handler total ;
+aucun identifiant, nom, paramètre SQL ou résultat. Authentification, middleware,
+transport et sérialisation sont hors handler, le résidu n'est pas une mesure
+pure d'authentification. Aucun changement de permission ni cache ajouté.

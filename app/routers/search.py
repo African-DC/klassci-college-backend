@@ -40,6 +40,7 @@ from app.schemas.search import (
     SpotlightSuggestions,
 )
 from app.services.fee_category_ledger import count_current_unpaid_fee_lines
+from app.services.spotlight_timing import SpotlightTiming
 
 router = APIRouter(prefix="/admin/search", tags=["search"])
 
@@ -52,30 +53,35 @@ async def search(
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SearchResponse:
     """Read-only search; a JSON body keeps pupil names out of URL access logs."""
+    timing = SpotlightTiming(response)
     reference = receipt_reference(data.q)
     if data.types == ["receipt"] or (data.types is None and reference is not None):
         granted = await dependencies.resolve_permissions(
             current_user, db, ("payments:read", "payments:read:all")
         )
+        timing.mark("permissions")
         if "payments:read" not in granted:
             raise PermissionDeniedError("payments:read")
         response.headers["Cache-Control"] = "private, no-store"
-        return SearchResponse(
-            results=await search_receipts(
-                db,
-                reference if reference is not None else data.q.strip(),
-                current_user.user_id,
-                can_read_all="payments:read:all" in granted,
-            )
+        receipts = await search_receipts(
+            db,
+            reference if reference is not None else data.q.strip(),
+            current_user.user_id,
+            can_read_all="payments:read:all" in granted,
         )
+        timing.mark("receipts")
+        timing.finish()
+        return SearchResponse(results=receipts)
     granted = await dependencies.resolve_permissions(
         current_user, db, tuple(PREVIEW_PERMISSIONS.values())
     )
+    timing.mark("permissions")
     if not granted:
         raise PermissionDeniedError(" ou ".join(PREVIEW_PERMISSIONS.values()))
     response.headers["Cache-Control"] = "private, no-store"
     query = " ".join(data.q.split())
     if len(query) < 2 or not any(char.isalnum() for char in query):
+        timing.finish()
         return SearchResponse(results=[])
 
     # AsyncSession is not safe to share between concurrently running tasks.
@@ -88,7 +94,10 @@ async def search(
     directories = authorized.intersection(DIRECTORY_KINDS)
     if len(directories) > 1 and any(char.isdigit() for char in query):
         grouped = await search_strict_directories(db, query, directories)
+        timing.mark("directories")
         classes = await search_classes(db, query) if "class" in authorized else []
+        timing.mark("classes")
+        timing.finish()
         return SearchResponse(
             results=(
                 grouped.get("student", [])
@@ -101,14 +110,20 @@ async def search(
     results: list[SearchResult] = []
     if "student" in requested and PREVIEW_PERMISSIONS["student"] in granted:
         results.extend(await search_students(db, query))
+        timing.mark("students")
     if "class" in requested and PREVIEW_PERMISSIONS["class"] in granted:
         results.extend(await search_classes(db, query))
+        timing.mark("classes")
     if "teacher" in requested and PREVIEW_PERMISSIONS["teacher"] in granted:
         results.extend(await search_teachers(db, query))
+        timing.mark("teachers")
     if "parent" in requested and PREVIEW_PERMISSIONS["parent"] in granted:
         results.extend(await search_parents(db, query))
+        timing.mark("parents")
     if "enrollment" in requested and PREVIEW_PERMISSIONS["enrollment"] in granted:
         results.extend(await search_enrollments(db, query))
+        timing.mark("enrollments")
+    timing.finish()
     return SearchResponse(results=results)
 
 
@@ -153,6 +168,7 @@ async def suggestions(
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SpotlightSuggestions:
     """Small, tenant-local task aggregate with no student records."""
+    timing = SpotlightTiming(response)
     review_required = ("enrollments:read", "enrollments:validate")
     absence_required = ("attendance:read", "admin:students:read")
     grades_required = ("grades:read", "grades:write", "admin:students:read")
@@ -160,6 +176,7 @@ async def suggestions(
     granted = await dependencies.resolve_permissions(
         current_user, db, review_required + absence_required + grades_required + finance_required
     )
+    timing.mark("permissions")
     can_review = set(review_required).issubset(granted)
     can_read_absences = set(absence_required).issubset(granted)
     can_read_grades = set(grades_required).issubset(granted)
@@ -170,11 +187,16 @@ async def suggestions(
     result = SpotlightSuggestions()
     if can_review:
         result.enrollment_review_count = await count_current_review_enrollments(db)
+        timing.mark("enrollments")
     if can_read_absences:
         # Abidjan is UTC year-round, consistent with the attendance history filter.
         result.attendance_absent_count = await count_class_absences(db, datetime.now(UTC).date())
+        timing.mark("attendance")
     if can_read_grades:
         result.pending_evaluation_count = await count_current_pending_evaluations(db)
+        timing.mark("grades")
     if can_read_finance:
         result.unpaid_fee_line_count = await count_current_unpaid_fee_lines(db)
+        timing.mark("finance")
+    timing.finish()
     return result

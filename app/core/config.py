@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_NAME: str = "KLASSCI Collège API"
     DEBUG: bool = False
+    SPOTLIGHT_TIMING_ENABLED: bool = False  # honored only in APP_ENV=test
 
     # Database (template — remplacé par tenant dans database.py)
     DATABASE_URL: str  # ex: mysql+aiomysql://user:pass@host:3306/{tenant}
