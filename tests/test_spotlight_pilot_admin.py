@@ -34,9 +34,7 @@ def test_platform_identity_required() -> None:
         with pytest.raises(PermissionDeniedError):
             platform_actor(TokenData(42, "school-other", ACTOR.email))
         with pytest.raises(PermissionDeniedError):
-            platform_actor(
-                TokenData(42, settings.LOCAL_TENANT_ID, ACTOR.email, auth_method="pat")
-            )
+            platform_actor(TokenData(42, settings.LOCAL_TENANT_ID, ACTOR.email, auth_method="pat"))
         with pytest.raises(PermissionDeniedError):
             platform_actor(TokenData(43, settings.LOCAL_TENANT_ID, ACTOR.email))
     finally:
@@ -92,6 +90,7 @@ async def test_write_transaction(mode) -> None:
         patch("app.services.tenants.spotlight.validate_target", new_callable=AsyncMock),
         patch("app.services.tenants.spotlight.short_lived_engine", open_engine),
     ):
+
         async def run() -> bool:
             return await write_pilot(
                 "school-a",
