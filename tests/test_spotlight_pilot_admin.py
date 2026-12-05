@@ -34,7 +34,9 @@ def test_platform_identity_required() -> None:
         with pytest.raises(PermissionDeniedError):
             platform_actor(TokenData(42, "school-other", ACTOR.email))
         with pytest.raises(PermissionDeniedError):
-            platform_actor(TokenData(42, settings.LOCAL_TENANT_ID, ACTOR.email, auth_method="pat"))
+            platform_actor(
+                TokenData(42, settings.LOCAL_TENANT_ID, ACTOR.email, auth_method="pat")
+            )
         with pytest.raises(PermissionDeniedError):
             platform_actor(TokenData(43, settings.LOCAL_TENANT_ID, ACTOR.email))
     finally:
@@ -90,21 +92,24 @@ async def test_write_transaction(mode) -> None:
         patch("app.services.tenants.spotlight.validate_target", new_callable=AsyncMock),
         patch("app.services.tenants.spotlight.short_lived_engine", open_engine),
     ):
-        kwargs = dict(
-            expected=mode == "stale",
-            enabled=mode != "unchanged",
-            reason="Pilot approved",
-            actor=ACTOR,
-            actor_tenant=settings.LOCAL_TENANT_ID,
-        )
+        async def run() -> bool:
+            return await write_pilot(
+                "school-a",
+                expected=mode == "stale",
+                enabled=mode != "unchanged",
+                reason="Pilot approved",
+                actor=ACTOR,
+                actor_tenant=settings.LOCAL_TENANT_ID,
+            )
+
         if mode == "stale":
             with pytest.raises(ConflictError):
-                await write_pilot("school-a", **kwargs)
+                await run()
         elif mode == "audit_failure":
             with pytest.raises(RuntimeError, match="audit write failed"):
-                await write_pilot("school-a", **kwargs)
+                await run()
         else:
-            assert await write_pilot("school-a", **kwargs) is (mode == "change")
+            assert await run() is (mode == "change")
 
     assert transaction == ["rollback" if mode in {"stale", "audit_failure"} else "commit"]
     statements = [call.args[0] for call in conn.execute.await_args_list]
