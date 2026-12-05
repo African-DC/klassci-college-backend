@@ -20,7 +20,11 @@ from app.core.names import compact
 from app.models.user import Student
 from app.repositories.search_repository import (
     CANDIDATE_CAP,
+    search_enrollments,
+    search_parents,
+    search_strict_directories,
     search_students,
+    search_teachers,
     student_single_word_statement,
     student_statement,
 )
@@ -103,6 +107,24 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
                 f"p50_ms={ordered[ceil(len(ordered) * 0.50) - 1]:.2f} "
                 f"p95_ms={ordered[ceil(len(ordered) * 0.95) - 1]:.2f}"
             )
+
+        # Exercise the same strict batch as the authenticated HTTP path on MySQL.
+        # Compare real projections, not just successful execution.
+        for query in ("SPOTBENCH0000", "Zzbench000", "6e Z9"):
+            expected = {
+                "student": await search_students(bridge, query),
+                "teacher": await search_teachers(bridge, query),
+                "parent": await search_parents(bridge, query),
+                "enrollment": await search_enrollments(bridge, query),
+            }
+            actual = await search_strict_directories(
+                bridge, query, {"student", "teacher", "parent", "enrollment"}
+            )
+            assert actual == expected
+            assert await search_strict_directories(bridge, query, {"student", "enrollment"}) == {
+                "student": expected["student"],
+                "enrollment": expected["enrollment"],
+            }
 
         for fuzzy, query in ((False, "SPOTBENCHTARGET"), (True, "Zqfictf")):
             statement = student_statement(query, CANDIDATE_CAP, fuzzy=fuzzy)

@@ -155,3 +155,10 @@ conserver la collation SQL. Jusqu'à 4 allers-retours annuaires deviennent 1 ;
 aucun cache de données ou permission ajouté, aucune requête concurrente sur
 AsyncSession. Les recherches textuelles conservent le chemin existant.
 Tests d'équivalence SQLite et de permissions ; benchmark MySQL/HTTP à confirmer.
+
+Lot 46 : lot 45 intégration réelle verte (18 E2E, 700/700 HTTP), mais CI
+backend 47450163021 bloquée par import patch manquant (F821). Import corrigé.
+Ajout de l'équivalence batch/individuel sur MySQL réel aux volumes existants
+1k/5k/20k : matricule, préfixe chiffré et classe ; sous-ensemble autorisé.
+Pas de nouveau changement du parcours de production tant que la régression
+HTTP n'est pas attribuée : les scénarios inchangés ralentissent également.
