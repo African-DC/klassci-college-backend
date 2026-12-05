@@ -131,3 +131,14 @@ class ClassAttendanceStats(BaseModel):
     total_sessions: int
     attendance_rate: float  # percentage
     students: list[StudentAttendanceSummary]
+
+
+class AttendanceHistoryRecord(AttendanceRecordResponse):
+    attendance_date: date
+
+
+class AttendanceHistoryResponse(BaseModel):
+    items: list[AttendanceHistoryRecord]
+    total: int
+    page: int
+    size: int

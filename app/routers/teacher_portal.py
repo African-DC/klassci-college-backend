@@ -1,8 +1,8 @@
 """Router portail enseignant — endpoints read-only /teacher."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import (
@@ -10,6 +10,12 @@ from app.core.dependencies import (
     get_current_user,
     get_tenant_db,
     require_permission,
+    resolve_permissions,
+)
+from app.core.exceptions import PermissionDeniedError
+from app.repositories.teacher_spotlight_repository import (
+    search_teacher_records,
+    teacher_suggestions,
 )
 from app.schemas.attendance import ClassAttendanceStats
 from app.schemas.teacher_portal import (
@@ -19,6 +25,11 @@ from app.schemas.teacher_portal import (
     TeacherScheduleResponse,
     TeacherUpcomingEval,
 )
+from app.schemas.teacher_spotlight import (
+    TeacherSearchRequest,
+    TeacherSearchResponse,
+    TeacherSuggestionsResponse,
+)
 from app.schemas.timetable import (
     TeacherAvailabilityCreate,
     TeacherAvailabilityResponse,
@@ -26,8 +37,53 @@ from app.schemas.timetable import (
     TeacherWeekResponse,
 )
 from app.services import teacher_availability_service, teacher_portal_service
+from app.services.spotlight_capability import require_spotlight_remote
 
 router = APIRouter(prefix="/teacher", tags=["teacher-portal"])
+
+
+@router.post(
+    "/search",
+    response_model=TeacherSearchResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
+async def search_my_records(
+    data: TeacherSearchRequest,
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> TeacherSearchResponse:
+    """Read only: the authenticated account determines the teacher scope."""
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Teacher Spotlight")
+    granted = await resolve_permissions(
+        current_user, db, ("timetable:read", "grades:read", "attendance:read")
+    )
+    if not granted:
+        raise PermissionDeniedError("Teacher Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await search_teacher_records(db, current_user.user_id, data.q, granted)
+
+
+@router.get(
+    "/search/suggestions",
+    response_model=TeacherSuggestionsResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
+async def get_my_search_suggestions(
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> TeacherSuggestionsResponse:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Teacher Spotlight")
+    granted = await resolve_permissions(
+        current_user, db, ("timetable:read", "grades:read", "attendance:read")
+    )
+    if not granted:
+        raise PermissionDeniedError("Teacher Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await teacher_suggestions(db, current_user.user_id, granted, datetime.now(UTC))
 
 
 @router.get("/classes", response_model=TeacherClassesListResponse)

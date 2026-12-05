@@ -11,6 +11,8 @@ from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.models.attendance import AttendanceStatus
 from app.repositories import attendance_repository as repo
 from app.schemas.attendance import (
+    AttendanceHistoryRecord,
+    AttendanceHistoryResponse,
     AttendanceRecordResponse,
     ClassAttendanceStats,
     SessionCreate,
@@ -353,3 +355,41 @@ async def get_student_attendance_summary(
         "excused": counts[AttendanceStatus.EXCUSED.value],
         "attendance_rate": round(rate, 2),
     }
+
+
+async def get_class_history(
+    db: AsyncSession,
+    *,
+    class_id: int | None = None,
+    student_id: int | None = None,
+    status: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    page: int = 1,
+    size: int = 20,
+) -> AttendanceHistoryResponse:
+    if status is not None and status not in _VALID_STATUSES:
+        raise BusinessValidationError("Statut de présence invalide")
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise BusinessValidationError("La date de début doit précéder la date de fin")
+    rows, total = await repo.list_class_history(
+        db,
+        class_id=class_id,
+        student_id=student_id,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        page=page,
+        size=size,
+    )
+    return AttendanceHistoryResponse(
+        items=[
+            AttendanceHistoryRecord(
+                **_record_to_response(record).model_dump(), attendance_date=attendance_date
+            )
+            for record, attendance_date in rows
+        ],
+        total=total,
+        page=page,
+        size=size,
+    )

@@ -44,9 +44,14 @@ async def list_payments(
     )
 
 
-async def get_payment(db: AsyncSession, payment_id: int) -> PaymentResponse:
+async def get_payment(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> PaymentResponse:
     """Retourne un paiement par ID ou lève 404."""
-    payment = await repo.get_payment_with_allocations(db, payment_id)
+    if received_by is None:
+        payment = await repo.get_payment_with_allocations(db, payment_id)
+    else:
+        payment = await repo.get_payment_with_allocations(db, payment_id, received_by=received_by)
     if payment is None:
         raise NotFoundError("Payment", payment_id)
     return payment_to_response(payment)

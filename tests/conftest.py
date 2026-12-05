@@ -17,7 +17,7 @@ Usage::
 
 from collections.abc import Generator
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -157,3 +157,13 @@ def client_as():
             app.dependency_overrides.clear()
 
     return _factory
+
+
+@pytest.fixture
+def spotlight_enabled():
+    """Provider contract tests exercise permissions after the pilot gate."""
+    with patch(
+        "app.services.spotlight_capability.spotlight_remote_enabled", new_callable=AsyncMock
+    ) as flag:
+        flag.return_value = True
+        yield

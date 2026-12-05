@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-11-17T22:44:46Z",
+  "generated_at": "2026-12-03T10:54:00Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,13 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Spotlight : recherchez vos dossiers autorisés et consultez les inscriptions, absences, évaluations en attente et lignes de frais impayées",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
           {
             "text": "La direction et la comptabilité consultent les échéanciers de toute l'école par classe, avec retards exigibles et exports Excel ou PDF",
             "audience": [
