@@ -14,7 +14,11 @@ from app.core.dependencies import (
 from app.core.exceptions import PermissionDeniedError
 from app.repositories.attendance_repository import count_class_absences
 from app.repositories.enrollment_repository import count_current_review_enrollments
-from app.repositories.event_spotlight_repository import event_preview, event_reference, search_events
+from app.repositories.event_spotlight_repository import (
+    event_preview,
+    event_reference,
+    search_events,
+)
 from app.repositories.grades_repository import count_current_pending_evaluations
 from app.repositories.receipt_spotlight_repository import (
     receipt_preview,
