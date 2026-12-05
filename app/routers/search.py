@@ -61,7 +61,11 @@ async def search(
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SearchResponse:
     """Read-only search; a JSON body keeps pupil names out of URL access logs."""
-    timing = SpotlightTiming(response)
+    timing = SpotlightTiming(
+        response,
+        auth_ms=current_user.auth_duration_ms,
+        tenant_gate_ms=current_user.tenant_gate_duration_ms,
+    )
     reference = receipt_reference(data.q)
     if data.types == ["receipt"] or (data.types is None and reference is not None):
         granted = await dependencies.resolve_permissions(
@@ -206,7 +210,11 @@ async def suggestions(
     db: AsyncSession = Depends(get_tenant_db),
 ) -> SpotlightSuggestions:
     """Small, tenant-local task aggregate with no student records."""
-    timing = SpotlightTiming(response)
+    timing = SpotlightTiming(
+        response,
+        auth_ms=current_user.auth_duration_ms,
+        tenant_gate_ms=current_user.tenant_gate_duration_ms,
+    )
     review_required = ("enrollments:read", "enrollments:validate")
     absence_required = ("attendance:read", "admin:students:read")
     grades_required = ("grades:read", "grades:write", "admin:students:read")

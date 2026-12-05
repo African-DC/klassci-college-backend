@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import timedelta
+from time import perf_counter
 from typing import Any
 
 import jwt
@@ -15,6 +16,7 @@ from app.core.audit import Actor, current_actor
 from app.core.database import current_tenant_id, get_db
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.security import decode_token
+from app.services.spotlight_timing import timing_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,8 @@ class TokenData:
     auth_method: str = "jwt"
     pat_id: int | None = None
     pat_scopes: list[str] = field(default_factory=list)
+    auth_duration_ms: float | None = field(default=None, repr=False, compare=False)
+    tenant_gate_duration_ms: float | None = field(default=None, repr=False, compare=False)
 
 
 # ---------------------------------------------------------------------------
@@ -140,9 +144,14 @@ async def get_current_user(
     """Authenticate via JWT or PAT. Dispatch on token prefix."""
     from app.services.pat_service import is_pat_token
 
+    started = perf_counter() if timing_enabled() else None
     if is_pat_token(token):
-        return await _authenticate_pat(token, db)
-    return await _authenticate_jwt(token, db)
+        user = await _authenticate_pat(token, db)
+    else:
+        user = await _authenticate_jwt(token, db)
+    if started is not None:
+        user.auth_duration_ms = (perf_counter() - started) * 1000
+    return user
 
 
 # ---------------------------------------------------------------------------

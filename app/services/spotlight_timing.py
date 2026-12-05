@@ -7,12 +7,26 @@ from fastapi import Response
 from app.core.config import settings
 
 
+def timing_enabled() -> bool:
+    return settings.APP_ENV == "test" and settings.SPOTLIGHT_TIMING_ENABLED
+
+
 class SpotlightTiming:
-    def __init__(self, response: Response) -> None:
+    def __init__(
+        self,
+        response: Response,
+        *,
+        auth_ms: float | None = None,
+        tenant_gate_ms: float | None = None,
+    ) -> None:
         self.response = response
-        self.enabled = settings.APP_ENV == "test" and settings.SPOTLIGHT_TIMING_ENABLED
+        self.enabled = timing_enabled()
         self.started = self.previous = perf_counter() if self.enabled else 0.0
         self.phases: list[str] = []
+        if self.enabled:
+            for phase, duration in (("auth", auth_ms), ("tenant_gate", tenant_gate_ms)):
+                if duration is not None:
+                    self.phases.append(f"{phase};dur={duration:.2f}")
 
     def mark(self, phase: str) -> None:
         if not self.enabled:

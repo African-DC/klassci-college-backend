@@ -269,12 +269,14 @@ def test_spotlight_timing_is_test_only_and_opt_in() -> None:
             patch("app.services.spotlight_timing.settings.APP_ENV", environment),
             patch("app.services.spotlight_timing.settings.SPOTLIGHT_TIMING_ENABLED", enabled),
         ):
-            timing = SpotlightTiming(response)
+            timing = SpotlightTiming(response, auth_ms=12.34, tenant_gate_ms=5.67)
             timing.mark("permissions")
             timing.mark("directories")
             timing.finish()
         if environment == "test" and enabled:
             header = response.headers["Server-Timing"]
+            assert "auth;dur=12.34" in header
+            assert "tenant_gate;dur=5.67" in header
             assert header.startswith("permissions;dur=")
             assert ", directories;dur=" in header
             assert ", handler;dur=" in header

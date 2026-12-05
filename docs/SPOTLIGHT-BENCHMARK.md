@@ -130,3 +130,7 @@ Tests du contrat et de la lecture restrictive. Ce lot n'active aucun tenant :
 la commande d'administration auditée, le contrôle serveur des fournisseurs et
 le raccordement frontend restent nécessaires avant le pilote. Ne pas interpréter
 le nouveau champ comme un mécanisme de blocage opérationnel à ce stade.
+
+## Lot 61 — mesure des dépendances avant handler
+
+Ajout de deux durées numériques `auth` et `tenant_gate` sur la réponse Server-Timing des recherches/suggestions admin, uniquement APP_ENV=test et opt-in. Durées stockées sur l'objet TokenData de la requête, pas de cache global ni de donnée d'identité dans l'en-tête. `auth` inclut validation et lecture d'identité (et éventuelle acquisition de connexion à ce stade) ; `tenant_gate` inclut lecture fraîche du flag. Les deux sont distincts de `handler`, pas de changement de permissions ni de requêtes. Le reste hors handler demeure composite ; percentiles non additifs.

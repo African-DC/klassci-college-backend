@@ -1,7 +1,7 @@
 """The pilot gate applies to remote endpoints, never ordinary portal pages."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -65,3 +65,27 @@ def test_remote_endpoints_reject_disabled_tenant(
     assert "Spotlight remote disabled" in response.json()["detail"]
     # The gate is the only SELECT; no provider, PDF or aggregate may execute.
     mock_db.execute.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("environment", "flag"), [("test", True), ("test", False), ("production", True)]
+)
+async def test_gate_timing_is_request_local_and_test_only(environment, flag) -> None:
+    db = AsyncMock()
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = [True]
+    db.execute.return_value = result
+    user = TokenData(1, "school-a", "test@example.test")
+    other = TokenData(1, "school-b", "test@example.test")
+    with (
+        patch("app.services.spotlight_timing.settings.APP_ENV", environment),
+        patch("app.services.spotlight_timing.settings.SPOTLIGHT_TIMING_ENABLED", flag),
+    ):
+        await require_spotlight_remote(user, db)
+    if environment == "test" and flag:
+        assert user.tenant_gate_duration_ms is not None
+        assert user.tenant_gate_duration_ms >= 0
+    else:
+        assert user.tenant_gate_duration_ms is None
+    assert other.tenant_gate_duration_ms is None
+    db.execute.assert_awaited_once()
