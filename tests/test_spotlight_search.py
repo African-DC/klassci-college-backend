@@ -277,7 +277,13 @@ def test_spotlight_timing_is_test_only_and_opt_in() -> None:
             header = response.headers["Server-Timing"]
             assert "auth;dur=12.34" in header
             assert "tenant_gate;dur=5.67" in header
-            assert header.startswith("permissions;dur=")
+            assert [entry.split(";dur=", 1)[0].strip() for entry in header.split(",")] == [
+                "auth",
+                "tenant_gate",
+                "permissions",
+                "directories",
+                "handler",
+            ]
             assert ", directories;dur=" in header
             assert ", handler;dur=" in header
         else:
