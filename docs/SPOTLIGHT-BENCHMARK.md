@@ -105,3 +105,16 @@ aucun changement de cohorte, permissions ou contrat. Une année absente ou
 ambiguë laisse les compteurs concernés à null ; les absences restent
 indépendantes. Les appels unitaires conservent leur comportement. Phase de
 mesure academic_year distincte en test. Gain HTTP à mesurer.
+
+## Lot 54 — classes dans le lot de fournisseurs stricts
+
+Lot 53 : 21 E2E et 2100/2100 HTTP, P95 globaux 75,43 / 85,64 / 241,57 /
+57,99 / 301,55 / 310,30 / 90,91 ms (47466200914), 4/7 stables. Le chemin
+mixte dépassait 200 ms à chaque passage, malgré des médianes faibles.
+Le lot de fournisseurs chiffrés inclut maintenant la branche classe si
+elle est demandée et autorisée. La classe garde son LIMIT 4 et son ordre SQL
+exact/alias/préfixe, avec un ordinal calculé sur les quatre lignes bornées.
+Une lecture SQL au lieu de deux pour ce chemin ; aucune concurrence de session,
+aucun cache, aucune modification des permissions ou des limites. Les recherches
+classe seule et non chiffrées restent inchangées. Tests MySQL d’équivalence,
+ordre et limite, et tests d’autorisation. Gain HTTP à mesurer sur la même recette.

@@ -1,6 +1,6 @@
 """Bounded search over existing tenant-local indexes."""
 
-from sqlalchemy import and_, case, false, literal, or_, select, union_all
+from sqlalchemy import and_, case, false, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.names import compact, normalize
@@ -153,13 +153,17 @@ async def search_students(db: AsyncSession, query: str) -> list[SearchResult]:
     ]
 
 
+def class_order(name, query: str, variants: tuple[str, ...]):
+    return case((name == query, 0), (name.in_(variants), 1), else_=2)
+
+
 def class_statement(query: str):
     variants = class_prefixes(query)
     return (
         select(Class.id, Class.name)
         .where(or_(*(Class.name.like(prefix(value), escape="!") for value in variants)))
         .order_by(
-            case((Class.name == query, 0), (Class.name.in_(variants), 1), else_=2),
+            class_order(Class.name, query, variants),
             Class.name,
             Class.id,
         )
@@ -296,13 +300,14 @@ DIRECTORY_KINDS: tuple[SearchKind, ...] = ("student", "teacher", "parent", "enro
 
 
 async def search_strict_directories(
-    db: AsyncSession, query: str, kinds: set[SearchKind]
+    db: AsyncSession, query: str, kinds: set[SearchKind], *, include_class: bool = False
 ) -> dict[SearchKind, list[SearchResult]]:
     """Batch strict candidates for digit queries, preserving each provider's cap.
 
     Digit queries never activate the fuzzy fallback. Each authorized branch
     keeps its existing SQL filters, ordering and limit inside a derived table.
     Rank separately, including deduplication of the student UNION branches.
+    Optional authorized classes retain their SQL order within the bounded set.
     """
     if not any(char.isdigit() for char in query):
         raise ValueError("Strict directory batching requires a digit query")
@@ -331,6 +336,30 @@ async def search_strict_directories(
                 source.c.get("enrollment_number", literal(None)).label("enrollment_number"),
                 source.c.get("class_name", literal(None)).label("class_name"),
                 source.c.get("year_name", literal(None)).label("year_name"),
+                literal(0).label("class_position"),
+            )
+        )
+    if include_class:
+        # Number only the four already selected classes, using the original SQL
+        # collation/order. UNION ALL itself does not guarantee branch order.
+        source = class_statement(query).subquery()
+        position = func.row_number().over(
+            order_by=(
+                class_order(source.c.name, query, class_prefixes(query)),
+                source.c.name,
+                source.c.id,
+            )
+        )
+        branches.append(
+            select(
+                literal("class").label("kind"),
+                source.c.id,
+                literal(None).label("first_name"),
+                literal(None).label("last_name"),
+                literal(None).label("enrollment_number"),
+                source.c.name.label("class_name"),
+                literal(None).label("year_name"),
+                position.label("class_position"),
             )
         )
     if not branches:
@@ -364,4 +393,12 @@ async def search_strict_directories(
                 )
             )
         grouped[kind] = results
+    if include_class:
+        class_rows = sorted(
+            (row for row in rows if row.kind == "class"),
+            key=lambda row: row.class_position,
+        )
+        grouped["class"] = [
+            SearchResult(type="class", id=row.id, label=row.class_name) for row in class_rows
+        ]
     return grouped

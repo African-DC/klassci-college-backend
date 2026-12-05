@@ -17,9 +17,11 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.orm import Session
 
 from app.core.names import compact
+from app.models.academic import Class, Level
 from app.models.user import Student
 from app.repositories.search_repository import (
     CANDIDATE_CAP,
+    search_classes,
     search_enrollments,
     search_parents,
     search_strict_directories,
@@ -84,6 +86,22 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
     for offset in range(0, len(rows), 1000):
         conn.execute(Student.__table__.insert(), rows[offset : offset + 1000])
 
+    level_insert = conn.execute(Level.__table__.insert().values(name="Spotlight benchmark 54"))
+    level = level_insert.inserted_primary_key[0]
+    conn.execute(
+        Class.__table__.insert(),
+        [
+            {"name": name, "level_id": level}
+            for name in (
+                "SpotClass54",
+                "SpotClass54 A",
+                "SpotClass54 B",
+                "SpotClass54 C",
+                "SpotClass54 D",
+            )
+        ],
+    )
+
     with Session(bind=conn) as session:
         bridge = SessionBridge(session)
         for scenario, query in (
@@ -110,7 +128,7 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
 
         # Exercise the same strict batch as the authenticated HTTP path on MySQL.
         # Compare real projections, not just successful execution.
-        for query in ("SPOTBENCH0000", "Zzbench000", "6e Z9"):
+        for query in ("SPOTBENCH0000", "Zzbench000", "6e Z9", "SpotClass54"):
             expected = {
                 "student": await search_students(bridge, query),
                 "teacher": await search_teachers(bridge, query),
@@ -121,6 +139,17 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
                 bridge, query, {"student", "teacher", "parent", "enrollment"}
             )
             assert actual == expected
+            class_results = await search_classes(bridge, query)
+            if query == "SpotClass54":
+                assert [row.label for row in class_results] == [
+                    "SpotClass54",
+                    "SpotClass54 A",
+                    "SpotClass54 B",
+                    "SpotClass54 C",
+                ]
+            assert await search_strict_directories(
+                bridge, query, {"student", "teacher", "parent", "enrollment"}, include_class=True
+            ) == {**expected, "class": class_results}
             assert await search_strict_directories(bridge, query, {"student", "enrollment"}) == {
                 "student": expected["student"],
                 "enrollment": expected["enrollment"],

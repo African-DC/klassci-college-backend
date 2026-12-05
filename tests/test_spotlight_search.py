@@ -246,15 +246,18 @@ async def test_digit_batch_receives_only_authorized_requested_directories() -> N
         batch.return_value = {
             "student": [SearchResult(type="student", id=1, label="Test")],
             "enrollment": [SearchResult(type="enrollment", id=1, label="Test")],
+            "class": [SearchResult(type="class", id=1, label="6e A")],
         }
-        classes.return_value = [SearchResult(type="class", id=1, label="6e A")]
         result = await search(
             Response(),
             data=SearchRequest(q="6e A", types=["student", "class", "parent", "enrollment"]),
             current_user=TokenData(1, "local", "test@example.test"),
             db=db,
         )
-        batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"})
+        batch.assert_awaited_once_with(
+            db, "6e A", {"student", "enrollment"}, include_class=True
+        )
+        classes.assert_not_awaited()
         assert [row.type for row in result.results] == ["student", "class", "enrollment"]
 
 
@@ -312,3 +315,24 @@ async def test_bounded_permissions_are_filtered_in_sql() -> None:
     stmt = db.execute.await_args.args[0]
     sql = str(stmt.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}))
     assert "permissions.slug IN ('timetable:read')" in sql
+
+
+async def test_digit_batch_excludes_ungranted_class_provider() -> None:
+    db = AsyncMock()
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch("app.routers.search.search_strict_directories", new_callable=AsyncMock) as batch,
+        patch("app.routers.search.search_classes", new_callable=AsyncMock) as classes,
+    ):
+        permission.return_value = {"admin:students:read", "enrollments:read"}
+        batch.return_value = {}
+        await search(
+            Response(),
+            data=SearchRequest(q="6e A", types=["student", "enrollment", "class"]),
+            current_user=TokenData(1, "local", "test@example.test"),
+            db=db,
+        )
+        batch.assert_awaited_once_with(
+            db, "6e A", {"student", "enrollment"}, include_class=False
+        )
+        classes.assert_not_awaited()
