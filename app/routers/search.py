@@ -116,9 +116,14 @@ async def search(
     }
     directories = authorized.intersection(DIRECTORY_KINDS)
     if len(directories) > 1 and any(char.isdigit() for char in query):
-        grouped = await search_strict_directories(
-            db, query, directories, include_class="class" in authorized
-        )
+        if timing.enabled:
+            grouped = await search_strict_directories(
+                db, query, directories, include_class="class" in authorized, record=timing.record
+            )
+        else:
+            grouped = await search_strict_directories(
+                db, query, directories, include_class="class" in authorized
+            )
         timing.mark("directories")
         timing.finish()
         return SearchResponse(

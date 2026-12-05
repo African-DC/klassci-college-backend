@@ -343,3 +343,50 @@ async def test_digit_batch_excludes_ungranted_class_provider() -> None:
         )
         batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"}, include_class=False)
         classes.assert_not_awaited()
+
+
+async def test_batch_nested_timing_preserves_results_and_single_read() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from app.repositories.search_repository import search_strict_directories
+
+    db = AsyncMock()
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.all.return_value = [
+        SimpleNamespace(
+            kind="student", id=1, first_name="Test", last_name="Fictif", enrollment_number="T123"
+        ),
+        SimpleNamespace(kind="class", id=2, class_name="T123", class_position=1),
+    ]
+    phases: list[tuple[str, float]] = []
+
+    def record(name: str, duration: float) -> None:
+        phases.append((name, duration))
+
+    expected = await search_strict_directories(db, "T123", {"student"}, include_class=True)
+    db.execute.reset_mock()
+    actual = await search_strict_directories(
+        db, "T123", {"student"}, include_class=True, record=record
+    )
+    assert actual == expected
+    db.execute.assert_awaited_once()
+    assert [name for name, _ in phases] == ["directory_build", "directory_sql", "directory_rank"]
+    assert all(duration >= 0 for _, duration in phases)
+
+
+def test_nested_timing_does_not_move_outer_boundary() -> None:
+    response = Response()
+    with (
+        patch("app.services.spotlight_timing.settings.APP_ENV", "test"),
+        patch("app.services.spotlight_timing.settings.SPOTLIGHT_TIMING_ENABLED", True),
+        patch("app.services.spotlight_timing.perf_counter", side_effect=[0.0, 0.01, 0.04, 0.05]),
+    ):
+        timing = SpotlightTiming(response)
+        timing.mark("permissions")
+        timing.record("directory_sql", 20.0)
+        timing.mark("directories")
+        timing.finish()
+    assert response.headers["Server-Timing"] == (
+        "permissions;dur=10.00, directory_sql;dur=20.00, directories;dur=30.00, handler;dur=50.00"
+    )

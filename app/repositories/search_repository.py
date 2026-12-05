@@ -1,5 +1,8 @@
 """Bounded search over existing tenant-local indexes."""
 
+from collections.abc import Callable
+from time import perf_counter
+
 from sqlalchemy import and_, case, false, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -300,7 +303,12 @@ DIRECTORY_KINDS: tuple[SearchKind, ...] = ("student", "teacher", "parent", "enro
 
 
 async def search_strict_directories(
-    db: AsyncSession, query: str, kinds: set[SearchKind], *, include_class: bool = False
+    db: AsyncSession,
+    query: str,
+    kinds: set[SearchKind],
+    *,
+    include_class: bool = False,
+    record: Callable[[str, float], None] | None = None,
 ) -> dict[SearchKind, list[SearchResult]]:
     """Batch strict candidates for digit queries, preserving each provider's cap.
 
@@ -311,6 +319,7 @@ async def search_strict_directories(
     """
     if not any(char.isdigit() for char in query):
         raise ValueError("Strict directory batching requires a digit query")
+    started = perf_counter() if record is not None else 0.0
     branches = []
     for kind in DIRECTORY_KINDS:
         if kind not in kinds:
@@ -365,7 +374,13 @@ async def search_strict_directories(
     if not branches:
         return {}
     statement = union_all(*branches) if len(branches) > 1 else branches[0]
+    if record is not None:
+        record("directory_build", (perf_counter() - started) * 1000)
+        started = perf_counter()
     rows = (await db.execute(statement)).all()
+    if record is not None:
+        record("directory_sql", (perf_counter() - started) * 1000)
+        started = perf_counter()
     grouped: dict[SearchKind, list[SearchResult]] = {}
     for kind in DIRECTORY_KINDS:
         if kind not in kinds:
@@ -401,4 +416,6 @@ async def search_strict_directories(
         grouped["class"] = [
             SearchResult(type="class", id=row.id, label=row.class_name) for row in class_rows
         ]
+    if record is not None:
+        record("directory_rank", (perf_counter() - started) * 1000)
     return grouped

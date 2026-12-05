@@ -35,6 +35,11 @@ class SpotlightTiming:
         self.phases.append(f"{phase};dur={(now - self.previous) * 1000:.2f}")
         self.previous = now
 
+    def record(self, phase: str, duration_ms: float) -> None:
+        """Record a nested phase without moving the outer phase boundary."""
+        if self.enabled:
+            self.phases.append(f"{phase};dur={duration_ms:.2f}")
+
     def finish(self) -> None:
         if not self.enabled:
             return

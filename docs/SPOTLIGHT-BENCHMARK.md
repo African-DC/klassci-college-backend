@@ -134,3 +134,16 @@ le nouveau champ comme un mécanisme de blocage opérationnel à ce stade.
 ## Lot 61 — mesure des dépendances avant handler
 
 Ajout de deux durées numériques `auth` et `tenant_gate` sur la réponse Server-Timing des recherches/suggestions admin, uniquement APP_ENV=test et opt-in. Durées stockées sur l'objet TokenData de la requête, pas de cache global ni de donnée d'identité dans l'en-tête. `auth` inclut validation et lecture d'identité (et éventuelle acquisition de connexion à ce stade) ; `tenant_gate` inclut lecture fraîche du flag. Les deux sont distincts de `handler`, pas de changement de permissions ni de requêtes. Le reste hors handler demeure composite ; percentiles non additifs.
+
+## Lot 66 — décomposition du coût du lot de fournisseurs
+
+Run 47566936656 : 300/300 requêtes concurrentes multi-tenant, P95 77,85 ms
+sur petites fixtures ; le P95 mixte avec 20k élèves reste 324,29 ms baseline
+et 377,19 ms candidat. Ajouter trois sous-phases test-only au lot strict :
+construction de la requête SQL, execute + récupération des lignes (inclut
+compilation, attente/driver et SQL ; pas une mesure serveur MySQL pure),
+classement/projection. La phase globale directories et le handler restent
+comparables ; ces sous-phases sont imbriquées, ne pas les additionner au
+handler ni aux résidus. Aucun changement de filtre, requête SQL, pool,
+authentification ou classement. Nouveau benchmark nécessaire pour identifier
+une optimisation justifiée.
