@@ -254,9 +254,7 @@ async def test_digit_batch_receives_only_authorized_requested_directories() -> N
             current_user=TokenData(1, "local", "test@example.test"),
             db=db,
         )
-        batch.assert_awaited_once_with(
-            db, "6e A", {"student", "enrollment"}, include_class=True
-        )
+        batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"}, include_class=True)
         classes.assert_not_awaited()
         assert [row.type for row in result.results] == ["student", "class", "enrollment"]
 
@@ -332,7 +330,5 @@ async def test_digit_batch_excludes_ungranted_class_provider() -> None:
             current_user=TokenData(1, "local", "test@example.test"),
             db=db,
         )
-        batch.assert_awaited_once_with(
-            db, "6e A", {"student", "enrollment"}, include_class=False
-        )
+        batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"}, include_class=False)
         classes.assert_not_awaited()
