@@ -924,21 +924,26 @@ async def get_category_ledger_pdf(
     return generate_fee_category_ledger_pdf(ledger, school)
 
 
-async def count_current_unpaid_fee_lines(db: AsyncSession) -> int | None:
+async def count_current_unpaid_fee_lines(
+    db: AsyncSession, *, academic_year_id: int | None = None
+) -> int | None:
     """Count the existing impayes bucket across categories, not distinct pupils.
 
     Caller must have consolidated payment access. No allocations or amounts
     are loaded: the ledger's stored status is the source of truth.
     """
-    year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
-    years = (await db.execute(year_stmt)).scalars().all()
-    if len(years) != 1:
-        return None
+    # A caller may supply the unique current year already resolved in this request.
+    if academic_year_id is None:
+        year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+        years = (await db.execute(year_stmt)).scalars().all()
+        if len(years) != 1:
+            return None
+        academic_year_id = years[0]
     stmt = (
         select(func.count(EnrollmentFee.id))
         .join(Enrollment, Enrollment.id == EnrollmentFee.enrollment_id)
         .where(
-            Enrollment.academic_year_id == years[0],
+            Enrollment.academic_year_id == academic_year_id,
             Enrollment.status.not_in(CLOSED_STATUSES),
             EnrollmentFee.status.in_(SEAUX[SEAU_IMPAYES]),
         )

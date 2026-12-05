@@ -225,17 +225,22 @@ async def count_grades_by_evaluation(
     }
 
 
-async def count_current_pending_evaluations(db: AsyncSession) -> int | None:
+async def count_current_pending_evaluations(
+    db: AsyncSession, *, academic_year_id: int | None = None
+) -> int | None:
     """Count evaluations with at least one actual pending/retake grade.
 
     An absence already recorded as a zero is not a pending grade. An empty
     evaluation is not evidence of work remaining. Keep this aggregate separate
     from the existing broader frontend completion filter.
     """
-    year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
-    years = (await db.execute(year_stmt)).scalars().all()
-    if len(years) != 1:
-        return None
+    # A caller may supply the unique current year already resolved in this request.
+    if academic_year_id is None:
+        year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+        years = (await db.execute(year_stmt)).scalars().all()
+        if len(years) != 1:
+            return None
+        academic_year_id = years[0]
     pending = (
         select(Grade.id)
         .join(Student, Student.id == Grade.student_id)
@@ -246,7 +251,7 @@ async def count_current_pending_evaluations(db: AsyncSession) -> int | None:
         )
         .exists()
     )
-    stmt = select(func.count(Evaluation.id)).where(Evaluation.academic_year_id == years[0], pending)
+    stmt = select(func.count(Evaluation.id)).where(Evaluation.academic_year_id == academic_year_id, pending)
     return int((await db.execute(stmt)).scalar_one())
 
 

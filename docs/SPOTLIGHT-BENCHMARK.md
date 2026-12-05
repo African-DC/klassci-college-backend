@@ -87,3 +87,21 @@ par requête, puis chaque nom une fois par candidat, et conserve les scores,
 le départage, les limites et les permissions. La construction du SELECT fuzzy
 est différée jusqu'à son utilisation. Aucun cache partagé ni changement de
 normalisation. Retest des sept scénarios requis.
+
+## Lot 51 — mutualisation de l’année scolaire des suggestions
+
+Recette lot 50 (frontend 47462755043, backend 58f8f17) : 20 E2E,
+2100/2100 HTTP, 60/60 contrôles health. P95 groupés en ms : matricule
+123,78 ; faute 145,18 ; préfixe 134,63 ; classe 100,75 ; toutes catégories
+370,24 ; mixte 389,54 ; suggestions 374,75. Quatre scénarios sur sept
+respectent la cible sur les trois séries. Les pics hors handler restent
+importants ; ces percentiles marginaux ne démontrent pas une cause.
+
+Les trois compteurs liés à l’année partageaient la même lecture de l’année
+courante unique. Quand au moins deux compteurs sont autorisés, le routeur
+résout l’année une fois dans la même session et transmet son ID aux compteurs
+autorisés. Au maximum deux lectures redondantes évitées ; aucun cache partagé,
+aucun changement de cohorte, permissions ou contrat. Une année absente ou
+ambiguë laisse les compteurs concernés à null ; les absences restent
+indépendantes. Les appels unitaires conservent leur comportement. Phase de
+mesure academic_year distincte en test. Gain HTTP à mesurer.

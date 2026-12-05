@@ -202,3 +202,78 @@ async def test_unpaid_fee_lines_reuse_ledger_bucket() -> None:
     assert "enrollments.academic_year_id = 7" in sql
     assert "enrollments.status NOT IN" in sql
     assert "enrollment_fees.status IN ('pending', 'partial')" in sql
+
+
+async def test_resolved_year_avoids_repeat_reads() -> None:
+    for count in (
+        count_current_review_enrollments,
+        count_current_pending_evaluations,
+        count_current_unpaid_fee_lines,
+    ):
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one.return_value = 7
+        db.execute.return_value = result
+        assert await count(db, academic_year_id=42) == 7
+        db.execute.assert_awaited_once()
+        stmt = db.execute.await_args.args[0]
+        sql = str(stmt.compile(dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}))
+        assert "academic_year_id = 42" in sql
+
+
+def test_suggestions_share_only_one_current_year_read(client: TestClient) -> None:
+    with (
+        patch("app.core.dependencies.resolve_permissions", new_callable=AsyncMock) as permission,
+        patch("app.routers.search._unique_current_year_id", new_callable=AsyncMock) as year,
+        patch(
+            "app.routers.search.count_current_review_enrollments", new_callable=AsyncMock
+        ) as review,
+        patch(
+            "app.routers.search.count_current_pending_evaluations", new_callable=AsyncMock
+        ) as grades,
+        patch(
+            "app.routers.search.count_current_unpaid_fee_lines", new_callable=AsyncMock
+        ) as finance,
+        patch("app.routers.search.count_class_absences", new_callable=AsyncMock) as absences,
+    ):
+        permission.return_value = {
+            "enrollments:read",
+            "enrollments:validate",
+            "grades:read",
+            "grades:write",
+            "admin:students:read",
+            "attendance:read",
+            "payments:read",
+            "payments:read:all",
+        }
+        year.return_value = 42
+        review.return_value = 1
+        grades.return_value = 2
+        finance.return_value = 3
+        absences.return_value = 4
+        response = client.get("/admin/search/suggestions")
+        assert response.status_code == 200
+        assert response.json() == {
+            "enrollment_review_count": 1,
+            "attendance_absent_count": 4,
+            "pending_evaluation_count": 2,
+            "unpaid_fee_line_count": 3,
+        }
+        year.assert_awaited_once()
+        for count in (review, grades, finance):
+            count.assert_awaited_once()
+            assert count.await_args.kwargs == {"academic_year_id": 42}
+            count.reset_mock()
+        year.reset_mock()
+        year.return_value = None
+        response = client.get("/admin/search/suggestions")
+        assert response.status_code == 200
+        assert response.json() == {
+            "enrollment_review_count": None,
+            "attendance_absent_count": 4,
+            "pending_evaluation_count": None,
+            "unpaid_fee_line_count": None,
+        }
+        year.assert_awaited_once()
+        for count in (review, grades, finance):
+            count.assert_not_awaited()

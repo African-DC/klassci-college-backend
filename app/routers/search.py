@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import dependencies
@@ -12,6 +13,7 @@ from app.core.dependencies import (
     get_tenant_db,
 )
 from app.core.exceptions import PermissionDeniedError
+from app.models.academic import AcademicYear
 from app.repositories.attendance_repository import count_class_absences
 from app.repositories.enrollment_repository import count_current_review_enrollments
 from app.repositories.event_spotlight_repository import (
@@ -182,6 +184,12 @@ async def preview(
     return await load_preview(db, data.type, data.id)
 
 
+async def _unique_current_year_id(db: AsyncSession) -> int | None:
+    stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+    years = (await db.execute(stmt)).scalars().all()
+    return years[0] if len(years) == 1 else None
+
+
 @router.get("/suggestions", response_model=SpotlightSuggestions)
 async def suggestions(
     response: Response,
@@ -206,18 +214,28 @@ async def suggestions(
         raise PermissionDeniedError("Spotlight suggestions")
     response.headers["Cache-Control"] = "private, no-store"
     result = SpotlightSuggestions()
-    if can_review:
-        result.enrollment_review_count = await count_current_review_enrollments(db)
+    # Reuse one fresh year read only when multiple authorized aggregates need it.
+    # An unknown year must stay unknown; attendance is independent of the year.
+    year_kwargs: dict[str, int] = {}
+    year_known = True
+    if sum((can_review, can_read_grades, can_read_finance)) > 1:
+        year_id = await _unique_current_year_id(db)
+        timing.mark("academic_year")
+        year_known = year_id is not None
+        if year_id is not None:
+            year_kwargs["academic_year_id"] = year_id
+    if can_review and year_known:
+        result.enrollment_review_count = await count_current_review_enrollments(db, **year_kwargs)
         timing.mark("enrollments")
     if can_read_absences:
         # Abidjan is UTC year-round, consistent with the attendance history filter.
         result.attendance_absent_count = await count_class_absences(db, datetime.now(UTC).date())
         timing.mark("attendance")
-    if can_read_grades:
-        result.pending_evaluation_count = await count_current_pending_evaluations(db)
+    if can_read_grades and year_known:
+        result.pending_evaluation_count = await count_current_pending_evaluations(db, **year_kwargs)
         timing.mark("grades")
-    if can_read_finance:
-        result.unpaid_fee_line_count = await count_current_unpaid_fee_lines(db)
+    if can_read_finance and year_known:
+        result.unpaid_fee_line_count = await count_current_unpaid_fee_lines(db, **year_kwargs)
         timing.mark("finance")
     timing.finish()
     return result
