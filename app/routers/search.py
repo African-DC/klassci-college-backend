@@ -47,12 +47,13 @@ from app.schemas.search import (
     SpotlightSuggestions,
 )
 from app.services.fee_category_ledger import count_current_unpaid_fee_lines
+from app.services.spotlight_capability import require_spotlight_remote
 from app.services.spotlight_timing import SpotlightTiming
 
 router = APIRouter(prefix="/admin/search", tags=["search"])
 
 
-@router.post("", response_model=SearchResponse)
+@router.post("", response_model=SearchResponse, dependencies=[Depends(require_spotlight_remote)])
 async def search(
     response: Response,
     data: SearchRequest,
@@ -154,7 +155,11 @@ PREVIEW_PERMISSIONS: dict[SearchKind, str] = {
 }
 
 
-@router.post("/preview", response_model=SearchPreview)
+@router.post(
+    "/preview",
+    response_model=SearchPreview,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def preview(
     response: Response,
     data: PreviewRequest,
@@ -190,7 +195,11 @@ async def _unique_current_year_id(db: AsyncSession) -> int | None:
     return years[0] if len(years) == 1 else None
 
 
-@router.get("/suggestions", response_model=SpotlightSuggestions)
+@router.get(
+    "/suggestions",
+    response_model=SpotlightSuggestions,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def suggestions(
     response: Response,
     current_user: TokenData = Depends(get_current_user),

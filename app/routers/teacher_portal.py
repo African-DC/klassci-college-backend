@@ -37,11 +37,16 @@ from app.schemas.timetable import (
     TeacherWeekResponse,
 )
 from app.services import teacher_availability_service, teacher_portal_service
+from app.services.spotlight_capability import require_spotlight_remote
 
 router = APIRouter(prefix="/teacher", tags=["teacher-portal"])
 
 
-@router.post("/search", response_model=TeacherSearchResponse)
+@router.post(
+    "/search",
+    response_model=TeacherSearchResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def search_my_records(
     data: TeacherSearchRequest,
     response: Response,
@@ -60,7 +65,11 @@ async def search_my_records(
     return await search_teacher_records(db, current_user.user_id, data.q, granted)
 
 
-@router.get("/search/suggestions", response_model=TeacherSuggestionsResponse)
+@router.get(
+    "/search/suggestions",
+    response_model=TeacherSuggestionsResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def get_my_search_suggestions(
     response: Response,
     current_user: TokenData = Depends(get_current_user),

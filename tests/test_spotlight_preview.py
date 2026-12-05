@@ -10,6 +10,8 @@ from app.core.exceptions import NotFoundError
 from app.repositories.search_preview_repository import load_preview
 from app.schemas.search import PreviewField, SearchPreview
 
+pytestmark = pytest.mark.usefixtures("spotlight_enabled")
+
 
 @pytest.mark.parametrize("kind", ["student", "class", "teacher", "parent", "enrollment"])
 def test_preview_permission_checked_before_db(client: TestClient, kind: str) -> None:

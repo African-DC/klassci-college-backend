@@ -2,12 +2,15 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql
 
 from app.repositories.enrollment_repository import count_current_review_enrollments
 from app.repositories.grades_repository import count_current_pending_evaluations
 from app.services.fee_category_ledger import count_current_unpaid_fee_lines
+
+pytestmark = pytest.mark.usefixtures("spotlight_enabled")
 
 
 def test_suggestions_require_both_permissions(client: TestClient) -> None:

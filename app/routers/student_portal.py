@@ -32,11 +32,16 @@ from app.schemas.student_portal import (
 )
 from app.services import attendance_service, student_portal_service
 from app.services.payments.receipt import get_family_receipt_pdf
+from app.services.spotlight_capability import require_spotlight_remote
 
 router = APIRouter(prefix="/student", tags=["student-portal"])
 
 
-@router.post("/search", response_model=FamilySearchResponse)
+@router.post(
+    "/search",
+    response_model=FamilySearchResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def search_my_records(
     data: FamilySearchRequest,
     response: Response,
@@ -49,7 +54,11 @@ async def search_my_records(
     return await search_student_records(db, current_user.user_id, data.q)
 
 
-@router.post("/search/receipt", response_model=FamilySearchResult)
+@router.post(
+    "/search/receipt",
+    response_model=FamilySearchResult,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def get_my_receipt_preview(
     data: FamilyReceiptRequest,
     response: Response,
@@ -62,7 +71,7 @@ async def get_my_receipt_preview(
     return await student_receipt_preview(db, current_user.user_id, data.id)
 
 
-@router.post("/search/receipt/pdf")
+@router.post("/search/receipt/pdf", dependencies=[Depends(require_spotlight_remote)])
 async def download_my_receipt(
     data: FamilyReceiptRequest,
     current_user: TokenData = Depends(get_current_user),
@@ -80,7 +89,11 @@ async def download_my_receipt(
     return response
 
 
-@router.get("/search/suggestions", response_model=FamilySuggestionsResponse)
+@router.get(
+    "/search/suggestions",
+    response_model=FamilySuggestionsResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
 async def get_my_search_suggestions(
     response: Response,
     current_user: TokenData = Depends(get_current_user),

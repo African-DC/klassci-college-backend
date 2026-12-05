@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import mysql
@@ -17,6 +18,8 @@ from app.repositories.search_repository import (
 from app.routers.search import search
 from app.schemas.search import SearchRequest, SearchResult
 from app.services.spotlight_timing import SpotlightTiming
+
+pytestmark = pytest.mark.usefixtures("spotlight_enabled")
 
 
 def test_literal_prefix() -> None:
