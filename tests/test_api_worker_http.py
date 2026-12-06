@@ -107,8 +107,8 @@ async def test_four_upload_slots_across_real_uvicorn_workers(tmp_path):
             await asyncio.sleep(0.2)
             arrivals = Counter(int(p.read_text()) for p in tmp_path.glob("arrived-*"))
             entered = Counter(int(p.read_text()) for p in tmp_path.glob("entered-*"))
-            assert arrivals == {pid: 3 for pid in pinned}
-            assert entered == {pid: 2 for pid in pinned}
+            assert arrivals == dict.fromkeys(pinned, 3)
+            assert entered == dict.fromkeys(pinned, 2)
             assert not any(task.done() for _, _, task in requests)
 
             (tmp_path / "release").touch()
