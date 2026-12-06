@@ -59,20 +59,15 @@ async def test_other_tenant_does_not_touch_redis(tenant_local):
     redis.eval.assert_not_awaited()
 
 
-@pytest.mark.skipif(
-    os.getenv("GITHUB_ACTIONS") != "true", reason="requires disposable CI Redis"
-)
+@pytest.mark.skipif(os.getenv("GITHUB_ACTIONS") != "true", reason="requires disposable CI Redis")
 async def test_two_clients_rotate_once_on_real_redis(tenant_local):
     assert settings.APP_ENV == "test"
     assert settings.REDIS_URL == "redis://localhost:6379"
-    clients = [
-        aioredis.from_url(settings.REDIS_URL, decode_responses=True) for _ in range(2)
-    ]
+    clients = [aioredis.from_url(settings.REDIS_URL, decode_responses=True) for _ in range(2)]
     token, old_jti = create_refresh_token(42, tenant_local)
     successors = [create_refresh_token(42, tenant_local) for _ in clients]
-    keys = [auth_service._redis_key(old_jti)] + [
-        auth_service._redis_key(jti) for _, jti in successors
-    ]
+    keys = [auth_service._redis_key(old_jti)]
+    keys.extend(auth_service._redis_key(jti) for _, jti in successors)
     ready = asyncio.Event()
     arrived = 0
 
@@ -106,15 +101,15 @@ async def test_two_clients_rotate_once_on_real_redis(tenant_local):
         # A logout or expiry between the early check and rotation cannot
         # resurrect the old token; owner mismatch also leaves state intact.
         await clients[0].delete(winner_key)
-        assert (
-            await clients[0].eval(auth_service._ROTATE_REFRESH, 2, winner_key, keys[0], "42", 60)
-            == 0
+        revoked = await clients[0].eval(
+            auth_service._ROTATE_REFRESH, 2, winner_key, keys[0], "42", 60
         )
+        assert revoked == 0
         await clients[0].setex(keys[0], 60, "99")
-        assert (
-            await clients[0].eval(auth_service._ROTATE_REFRESH, 2, keys[0], winner_key, "42", 60)
-            == 0
+        wrong_owner = await clients[0].eval(
+            auth_service._ROTATE_REFRESH, 2, keys[0], winner_key, "42", 60
         )
+        assert wrong_owner == 0
         assert await clients[0].get(keys[0]) == "99"
         assert not await clients[0].exists(winner_key)
     finally:
