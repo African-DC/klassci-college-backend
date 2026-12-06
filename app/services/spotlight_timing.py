@@ -1,5 +1,6 @@
 """Opt-in phase durations on disposable test deployments only."""
 
+from os import getpid
 from time import perf_counter
 
 from fastapi import Response
@@ -52,3 +53,5 @@ class SpotlightTiming:
             return
         self.phases.append(f"handler;dur={(perf_counter() - self.started) * 1000:.2f}")
         self.response.headers["Server-Timing"] = ", ".join(self.phases)
+        # Disposable benchmark only: prove that both API processes serve traffic.
+        self.response.headers["X-Spotlight-Worker"] = str(getpid())

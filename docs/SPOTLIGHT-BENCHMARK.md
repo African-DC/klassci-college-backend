@@ -161,3 +161,16 @@ ordonnancement) et auth_identity (projection et exécution). Même transaction,
 aucune nouvelle lecture, aucun cache, aucun changement PAT ou production.
 Le benchmark isole aussi les phases des 5 % de requêtes HTTP les plus lentes
 par scénario et passage. Pas de soustraction de P95 ni de preuve d'un gain.
+
+## Lot 68 — expérimentation multi-processus
+
+Run 47577830559 : 4/7 scénarios stables pour les deux pools. Le mixte
+baseline 271,57 ms et candidat 254,04 ms reste instable. Dans les 15 requêtes
+mixtes les plus lentes du candidat, checkout P95 21,03 ms, identité 193,49 ms,
+flag 171,12 ms, RBAC 160,83 ms et SQL fournisseurs 12,28 ms. Ces pics se
+répartissent entre requêtes et phases ; ni saturation du pool ni ordonnanceur
+ne sont démontrés comme cause unique. Comparer 1 processus 20+10 à 2 processus
+10+5 chacun, même plafond nominal agrégé par tenant (30), avec une troisième
+recette CI à 20k/20 clients. En-tête X-Spotlight-Worker uniquement dans le
+mode test opt-in pour compter les processus réellement sollicités ; le rapport
+ne conserve que les effectifs anonymisés. Aucun changement de déploiement réel.

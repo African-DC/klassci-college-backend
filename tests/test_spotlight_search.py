@@ -274,6 +274,7 @@ def test_spotlight_timing_is_test_only_and_opt_in() -> None:
             timing.mark("directories")
             timing.finish()
         if environment == "test" and enabled:
+            assert response.headers["X-Spotlight-Worker"].isdigit()
             header = response.headers["Server-Timing"]
             assert "auth;dur=12.34" in header
             assert "tenant_gate;dur=5.67" in header
@@ -288,6 +289,7 @@ def test_spotlight_timing_is_test_only_and_opt_in() -> None:
             assert ", handler;dur=" in header
         else:
             assert "Server-Timing" not in response.headers
+            assert "X-Spotlight-Worker" not in response.headers
 
 
 def test_events_require_timetable_permission(client: TestClient) -> None:
