@@ -40,7 +40,10 @@ logger = logging.getLogger(__name__)
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "testserver", "backend", ""}
 _MAX_PUBLIC_UPLOAD_BODY_BYTES = 20 * 1024 * 1024 + 256 * 1024
 _PUBLIC_UPLOADS_PER_MINUTE = 8
-_PUBLIC_UPLOAD_SLOTS = asyncio.Semaphore(4)
+# The supported API launcher uses the same API_WORKERS setting to start Uvicorn.
+# Keep the four-slot budget for one container; do not add a lease that can expire
+# while a slow upload is still running.
+_PUBLIC_UPLOAD_SLOTS = asyncio.BoundedSemaphore(settings.public_upload_slots_per_worker)
 _PUBLIC_UPLOAD_MEMORY_BYTES = 1024 * 1024
 #: Les methodes qui portent un corps. Le garde ne s'arme que sur celles-la.
 #:
@@ -241,10 +244,14 @@ class _PreparedUpload:
     slot_acquired: bool = False
 
     def close(self) -> None:
-        if self.body is not None:
-            self.body.close()
-        if self.slot_acquired:
-            _PUBLIC_UPLOAD_SLOTS.release()
+        try:
+            if self.body is not None:
+                self.body.close()
+                self.body = None
+        finally:
+            if self.slot_acquired:
+                self.slot_acquired = False
+                _PUBLIC_UPLOAD_SLOTS.release()
 
 
 def _replay_spooled_body(body: tempfile.SpooledTemporaryFile[bytes], size: int) -> Receive:
