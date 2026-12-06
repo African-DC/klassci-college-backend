@@ -186,6 +186,7 @@ ALL_PERMISSIONS: list[dict[str, str]] = [
     # Super Admin (9)
     {"slug": "super-admin:tenants:create", "name": "Provision new tenants"},
     {"slug": "super-admin:tenants:read", "name": "View tenants list and per-tenant stats"},
+    {"slug": "super-admin:tenants:spotlight:write", "name": "Manage tenant Spotlight pilot"},
     {"slug": "super-admin:tenants:status:write", "name": "Suspend / restore / archive a tenant"},
     {"slug": "super-admin:diagnose:read", "name": "Run platform and per-tenant diagnostics"},
     {"slug": "super-admin:logs:read", "name": "Read system logs (with redaction)"},

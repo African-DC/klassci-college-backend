@@ -31,6 +31,7 @@ _PDF_EXCLUDE = {
     # formulaire d'inscription s'il peut deviner le profil d'un élève. Aucun
     # document officiel n'a de raison de l'imprimer.
     "enrollment_history_is_reliable",
+    "spotlight_remote_enabled",
     # Politique de recouvrement, pas une identité d'établissement : elle dit au
     # guichet ce qu'il fait d'une ardoise de l'an dernier. Aucun document
     # officiel n'a de raison d'imprimer la règle interne de l'école, ni le

@@ -4,6 +4,7 @@ import logging
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from datetime import timedelta
+from time import perf_counter
 from typing import Any
 
 import jwt
@@ -15,6 +16,7 @@ from app.core.audit import Actor, current_actor
 from app.core.database import current_tenant_id, get_db
 from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.security import decode_token
+from app.services.spotlight_timing import timing_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,10 @@ class TokenData:
     auth_method: str = "jwt"
     pat_id: int | None = None
     pat_scopes: list[str] = field(default_factory=list)
+    auth_duration_ms: float | None = field(default=None, repr=False, compare=False)
+    auth_checkout_ms: float | None = field(default=None, repr=False, compare=False)
+    auth_identity_ms: float | None = field(default=None, repr=False, compare=False)
+    tenant_gate_duration_ms: float | None = field(default=None, repr=False, compare=False)
 
 
 # ---------------------------------------------------------------------------
@@ -83,9 +89,20 @@ async def _authenticate_jwt(token: str, db: AsyncSession) -> TokenData:
     except (KeyError, ValueError, TypeError) as exc:
         raise UnauthorizedError("Invalid token claims") from exc
 
-    from app.repositories.user_repository import get_user_by_id
+    from app.repositories.user_repository import get_auth_identity
 
-    user = await get_user_by_id(db, user_id)
+    checkout_ms = identity_ms = None
+    if timing_enabled():
+        # Explicit checkout only in opted-in test environments. The same
+        # session/transaction would otherwise acquire on the identity SELECT.
+        started = perf_counter()
+        await db.connection()
+        checkout_ms = (perf_counter() - started) * 1000
+        started = perf_counter()
+        user = await get_auth_identity(db, user_id)
+        identity_ms = (perf_counter() - started) * 1000
+    else:
+        user = await get_auth_identity(db, user_id)
     if not user or not user.is_active:
         raise UnauthorizedError("User not found or inactive")
 
@@ -99,6 +116,8 @@ async def _authenticate_jwt(token: str, db: AsyncSession) -> TokenData:
         tenant_id=token_tenant,
         email=payload.get("email", ""),
         auth_method="jwt",
+        auth_checkout_ms=checkout_ms,
+        auth_identity_ms=identity_ms,
     )
 
 
@@ -140,9 +159,14 @@ async def get_current_user(
     """Authenticate via JWT or PAT. Dispatch on token prefix."""
     from app.services.pat_service import is_pat_token
 
+    started = perf_counter() if timing_enabled() else None
     if is_pat_token(token):
-        return await _authenticate_pat(token, db)
-    return await _authenticate_jwt(token, db)
+        user = await _authenticate_pat(token, db)
+    else:
+        user = await _authenticate_jwt(token, db)
+    if started is not None:
+        user.auth_duration_ms = (perf_counter() - started) * 1000
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +226,25 @@ async def resolve_permission(
     from app.repositories.permission_repository import check_user_permission
 
     return bool(await check_user_permission(db, current_user.user_id, permission_slug))
+
+
+async def resolve_permissions(
+    current_user: TokenData, db: AsyncSession, permission_slugs: tuple[str, ...]
+) -> set[str]:
+    """Resolve a bounded group in one read, without caching across requests.
+
+    Same role/permission joins as resolve_permission; PATs keep their scope
+    matching semantics, never inherit the owner's wider database permissions.
+    """
+    if current_user.auth_method == "pat":
+        from app.services.pat_service import scope_matches
+
+        return {slug for slug in permission_slugs if scope_matches(current_user.pat_scopes, slug)}
+
+    from app.repositories.permission_repository import list_user_permissions
+
+    granted = await list_user_permissions(db, current_user.user_id, slugs=permission_slugs)
+    return set(permission_slugs).intersection(granted)
 
 
 def require_any_permission(*permission_slugs: str) -> Any:

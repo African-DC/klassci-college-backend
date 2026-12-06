@@ -9,6 +9,7 @@ from sqlalchemy import Select, case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.academic import AcademicYear
 from app.models.enrollment import Enrollment
 from app.models.grade import (
     COUNTED_GRADE_STATUSES,
@@ -222,6 +223,38 @@ async def count_grades_by_evaluation(
         int(evaluation_id): EvaluationGradeCounts(total=int(total or 0), graded=int(graded or 0))
         for evaluation_id, total, graded in rows
     }
+
+
+async def count_current_pending_evaluations(
+    db: AsyncSession, *, academic_year_id: int | None = None
+) -> int | None:
+    """Count evaluations with at least one actual pending/retake grade.
+
+    An absence already recorded as a zero is not a pending grade. An empty
+    evaluation is not evidence of work remaining. Keep this aggregate separate
+    from the existing broader frontend completion filter.
+    """
+    # A caller may supply the unique current year already resolved in this request.
+    if academic_year_id is None:
+        year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+        years = (await db.execute(year_stmt)).scalars().all()
+        if len(years) != 1:
+            return None
+        academic_year_id = years[0]
+    pending = (
+        select(Grade.id)
+        .join(Student, Student.id == Grade.student_id)
+        .where(
+            Grade.evaluation_id == Evaluation.id,
+            Grade.status.in_((GradeStatus.PENDING.value, GradeStatus.RETAKE_ALLOWED.value)),
+            Student.archived_at.is_(None),
+        )
+        .exists()
+    )
+    stmt = select(func.count(Evaluation.id)).where(
+        Evaluation.academic_year_id == academic_year_id, pending
+    )
+    return int((await db.execute(stmt)).scalar_one())
 
 
 async def create_evaluation(
