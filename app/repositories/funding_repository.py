@@ -1,0 +1,42 @@
+"""Accès au catalogue via la session déjà isolée par établissement."""
+
+from typing import TypeVar
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.funding import FundingCategory, FundingOrganization
+
+CatalogEntry = FundingCategory | FundingOrganization
+T = TypeVar("T", FundingCategory, FundingOrganization)
+
+
+async def get_entry(
+    db: AsyncSession, model: type[T], entry_id: int, *, lock: bool = False
+) -> T | None:
+    stmt = select(model).where(model.id == entry_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def list_entries(
+    db: AsyncSession,
+    model: type[T],
+    *,
+    q: str,
+    active: bool | None,
+    page: int,
+    size: int,
+    category_id: int | None = None,
+) -> tuple[list[T], int]:
+    stmt = select(model)
+    if q:
+        stmt = stmt.where(or_(model.name.contains(q, autoescape=True), model.code.contains(q, autoescape=True)))
+    if active is not None:
+        stmt = stmt.where(model.active == active)
+    if model is FundingOrganization and category_id is not None:
+        stmt = stmt.where(FundingOrganization.category_id == category_id)
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    rows = await db.execute(stmt.order_by(model.name, model.id).offset((page - 1) * size).limit(size))
+    return list(rows.scalars()), total

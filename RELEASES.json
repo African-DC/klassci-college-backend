@@ -10,6 +10,14 @@
       "sections": {
         "Added": [
           {
+            "text": "Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes",
+            "audience": [
+              "direction",
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "La direction et la comptabilité consultent les échéanciers de toute l'école par classe, avec retards exigibles et exports Excel ou PDF",
             "audience": [
               "administration",

@@ -76,6 +76,10 @@ ALL_PERMISSIONS: list[dict[str, str]] = [
     # renseignements. Semée par la migration 0084 aux mêmes rôles que
     # `performance:read` (direction).
     {"slug": "scholarships:manage", "name": "Grant or remove a scholarship"},
+    {"slug": "funding:read", "name": "View funding catalogue"},
+    {"slug": "funding:create", "name": "Create funding catalogue entries"},
+    {"slug": "funding:update", "name": "Edit funding catalogue entries"},
+    {"slug": "funding:archive", "name": "Archive or reactivate funding catalogue entries"},
     {"slug": "discounts:read", "name": "View individual fee discounts"},
     {"slug": "discounts:manage", "name": "Grant or cancel individual fee discounts"},
     {"slug": "grades:read", "name": "View grades"},
