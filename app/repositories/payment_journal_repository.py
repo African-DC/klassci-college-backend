@@ -10,13 +10,16 @@ lignes n'est pas un document, c'est une panne.
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from typing import Literal
+
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.academic import Class
 from app.models.enrollment import Enrollment
 from app.models.fee import EnrollmentFee, FeeVariant, Payment, PaymentAllocation
-from app.models.user import User
+from app.models.user import Student, User
 from app.repositories.payment_filters import PaymentFilters, apply_payment_scope
 
 # Au-delà, le document cesse de rendre service : personne ne relit trente
@@ -106,10 +109,48 @@ async def list_cashiers(db: AsyncSession) -> list[User]:
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def list_journal_dimensions(
+    db: AsyncSession,
+    *,
+    kind: Literal["classes", "students"],
+    q: str,
+    page: int,
+    size: int,
+    filters: PaymentFilters,
+) -> tuple[list[tuple[int, str, str | None]], int]:
+    """Only identities linked to payments the caller can already read."""
+    visible = await apply_payment_scope(db, select(Payment.enrollment_id), filters)
+    enrollments = select(Enrollment).where(Enrollment.id.in_(visible)).subquery()
+    if kind == "classes":
+        stmt = select(Class.id, Class.name, Class.name).where(
+            Class.id.in_(select(enrollments.c.class_id))
+        )
+        if q:
+            stmt = stmt.where(Class.name.contains(q, autoescape=True))
+        stmt = stmt.order_by(Class.name, Class.id)
+    else:
+        name = Student.last_name + " " + Student.first_name
+        stmt = select(Student.id, name, Student.enrollment_number).where(
+            Student.id.in_(select(enrollments.c.student_id))
+        )
+        if q:
+            stmt = stmt.where(
+                or_(
+                    name.contains(q, autoescape=True),
+                    Student.enrollment_number.contains(q, autoescape=True),
+                )
+            )
+        stmt = stmt.order_by(name, Student.id)
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    rows = await db.execute(stmt.offset((page - 1) * size).limit(size))
+    return [(row[0], row[1], row[2] if kind == "students" else None) for row in rows], total
+
+
 __all__ = [
     "JOURNAL_MAX_ROWS",
     "count_for_journal",
     "get_cashier",
     "list_cashiers",
     "list_for_journal",
+    "list_journal_dimensions",
 ]

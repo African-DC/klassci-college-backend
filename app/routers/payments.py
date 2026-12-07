@@ -1,6 +1,7 @@
 """Router paiements — CRUD /payments + bordereau journalier."""
 
 from datetime import date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
@@ -15,7 +16,7 @@ from app.core.dependencies import (
     require_permission,
 )
 from app.core.payment_methods import INSTITUTIONAL_FUNDING, method_label
-from app.repositories import funding_repository
+from app.repositories import funding_repository, payment_journal_repository
 from app.repositories.payment_filters import PaymentFilters
 from app.routers._pdf_helpers import binary_response, pdf_response
 from app.schemas.funding import FundingOption, FundingOptionPage
@@ -24,6 +25,8 @@ from app.schemas.payment import (
     CategoryLedgerResponse,
     FeeCategoryOverviewResponse,
     FundingDecision,
+    JournalDimensionOption,
+    JournalDimensionPage,
     PaymentCancel,
     PaymentCreate,
     PaymentListResponse,
@@ -611,6 +614,45 @@ async def get_payment_receipt(
     )
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@router.get("/journal-dimensions/{kind}", response_model=JournalDimensionPage)
+async def list_journal_dimensions(
+    kind: Literal["classes", "students"],
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1),
+    size: int = Query(25, ge=1, le=100),
+    academic_year_id: int | None = Query(None, gt=0),
+    linked_year_only: bool = Query(False),
+    class_id: int | None = Query(None, gt=0),
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
+    _: None = require_permission("payments:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> JournalDimensionPage:
+    rows, total = await payment_journal_repository.list_journal_dimensions(
+        db,
+        kind=kind,
+        q=q.strip(),
+        page=page,
+        size=size,
+        filters=PaymentFilters(
+            academic_year_id=academic_year_id,
+            linked_year_only=linked_year_only,
+            class_id=class_id if kind == "students" else None,
+            received_by=cashier_scope(
+                requested_received_by=None,
+                can_read_all=can_read_all,
+                current_user_id=current_user.user_id,
+            ),
+        ),
+    )
+    return JournalDimensionPage(
+        items=[JournalDimensionOption(id=row[0], name=row[1], detail=row[2]) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
 
 
 @router.get("/journal-funding-organizations", response_model=FundingOptionPage)

@@ -271,3 +271,40 @@ async def test_class_student_enrollment_filters_share_journal_scope(db: Session)
         journal = await payment_journal_repository.list_for_journal(bridge, filters)
         assert {row.id for row in rows} == expected == {row.id for row in journal}
         assert count == summary.payment_count == len(expected)
+
+
+@pytest.mark.asyncio
+async def test_journal_dimension_options_respect_cashier_and_year(db: Session) -> None:
+    other = _versement(90, 11, "1000")
+    other.received_by = 8
+    db.add(other)
+    db.flush()
+    bridge = _Pont(db)
+    for kind in ("classes", "students"):
+        rows, total = await payment_journal_repository.list_journal_dimensions(
+            bridge,
+            kind=kind,
+            q="",
+            page=1,
+            size=25,
+            filters=PaymentFilters(received_by=CAISSIERE, academic_year_id=ANNEE_COURANTE),
+        )
+        assert total == 1 and [row[0] for row in rows] == [1]
+        rows, total = await payment_journal_repository.list_journal_dimensions(
+            bridge,
+            kind=kind,
+            q="",
+            page=1,
+            size=25,
+            filters=PaymentFilters(received_by=999),
+        )
+        assert total == 0 and rows == []
+    rows, total = await payment_journal_repository.list_journal_dimensions(
+        bridge,
+        kind="students",
+        q="Aya",
+        page=1,
+        size=25,
+        filters=PaymentFilters(received_by=CAISSIERE, class_id=999),
+    )
+    assert total == 0 and rows == []
