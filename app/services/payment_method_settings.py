@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import AuditAction, audit_log
 from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.core.payment_methods import (
-    DRAWER_METHODS,
     CONFIGURABLE_METHODS,
+    DRAWER_METHODS,
     method_label,
     method_permission,
 )

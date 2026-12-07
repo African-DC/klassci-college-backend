@@ -7,8 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.dependencies import TokenData
-from app.models.enrollment import EnrollmentStatus
 from app.core.exceptions import PermissionDeniedError
+from app.models.enrollment import EnrollmentStatus
 from app.schemas.funding_policy import FundingPolicy
 from app.services import funding_policy
 from app.services.payments._response import _attend_validation
@@ -19,7 +19,9 @@ ACTOR = TokenData(user_id=7, tenant_id="local", email="direction@college.ci")
 
 def policy(allow_self: bool = False) -> FundingPolicy:
     return FundingPolicy(
-        funding_enabled=True, funding_validation_required=True, funding_allow_self_validation=allow_self
+        funding_enabled=True,
+        funding_validation_required=True,
+        funding_allow_self_validation=allow_self,
     )
 
 
