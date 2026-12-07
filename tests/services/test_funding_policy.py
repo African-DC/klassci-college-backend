@@ -1,14 +1,17 @@
 """La politique n'autorise jamais une auto-validation implicitement."""
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
 
 from app.core.dependencies import TokenData
+from app.models.enrollment import EnrollmentStatus
 from app.core.exceptions import PermissionDeniedError
 from app.schemas.funding_policy import FundingPolicy
 from app.services import funding_policy
+from app.services.payments._response import _attend_validation
 from app.services.tenants.permissions import ROLE_DEFINITIONS
 
 ACTOR = TokenData(user_id=7, tenant_id="local", email="direction@college.ci")
@@ -61,3 +64,13 @@ async def test_checker_requires_explicit_rights(
     else:
         with pytest.raises(PermissionDeniedError):
             await funding_policy.ensure_checker(AsyncMock(), ACTOR, maker_id, policy(allow_self))
+
+
+@pytest.mark.parametrize("status", ["pending", "cancelled"])
+def test_pending_funding_does_not_offer_enrollment_validation(status: str) -> None:
+    payment = SimpleNamespace(
+        method="institutional_funding",
+        status=status,
+        enrollment=SimpleNamespace(status=EnrollmentStatus.PROSPECT),
+    )
+    assert not _attend_validation(payment)
