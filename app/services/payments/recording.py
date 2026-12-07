@@ -211,11 +211,9 @@ async def _ecrire_versement(
         # permet de distinguer un frais deja solde d'un frais qui n'appartient
         # pas a cette inscription, sans payer une requete de plus pour le dire.
         #
-        # `lock=True` tient ces lignes jusqu'au commit. Sans lui, l'annulation
-        # d'un versement anterieur, qui verrouille les frais mais pas
-        # l'inscription (`lifecycle.py`), recalculerait le reste du de ces
-        # memes lignes pendant qu'on les lit : les deux transactions
-        # decideraient sur un etat perime et ecriraient chacune le sien.
+        # `lock=True` tient ces lignes jusqu'au commit. Les corrections
+        # et validations verrouillent aussi l'inscription avant les frais.
+        # Une lecture verrouillante voit les derniers commits MySQL.
         tous_les_frais = await repo.get_enrollment_fees_ordered_by_priority(
             db, enrollment_id, lock=True
         )

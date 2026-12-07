@@ -236,6 +236,17 @@ async def get_enrollment_fees_ordered_by_priority(
 # ---------------------------------------------------------------------------
 
 
+async def lock_payment_enrollment(db: AsyncSession, payment_id: int) -> None:
+    """Take the enrollment lock before any payment/fee lock in correction flows."""
+    enrollment_id = (
+        await db.execute(select(Payment.enrollment_id).where(Payment.id == payment_id))
+    ).scalar_one_or_none()
+    if enrollment_id is not None:
+        await db.execute(
+            select(Enrollment.id).where(Enrollment.id == enrollment_id).with_for_update()
+        )
+
+
 async def get_enrollment_for_update(db: AsyncSession, enrollment_id: int) -> Enrollment | None:
     """Verrouille l'inscription le temps du calcul de l'allocation."""
     from app.models.user import Student
