@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import AuditLog
 from app.core.database import Base
-from app.core.payment_methods import SELECTABLE_METHODS
+from app.core.payment_methods import CONFIGURABLE_METHODS, INSTITUTIONAL_FUNDING, SELECTABLE_METHODS
 from app.schemas.payment_method_settings import (
     PaymentMethodRoleUpdate,
     PaymentMethodSettingsUpdate,
@@ -43,7 +43,7 @@ def _create_audit_table(engine: Any) -> None:
 
 
 ROLE_COMPTABLE, ROLE_CAISSIER, ROLE_PROF = 21, 22, 23
-PERM_CREATE, PERM_CANCEL = 90, 91
+PERM_CREATE, PERM_CANCEL, PERM_FUNDING = 90, 91, 92
 
 
 class _AsyncBridge:
@@ -126,6 +126,10 @@ def db() -> Iterator[tuple[Any, Session]]:
             links += [{"role_id": role_id, "permission_id": p["id"]} for p in perms]
         # L'enseignant n'encaisse pas : il n'a aucun de ces droits.
         session.execute(insert(Base.metadata.tables["role_permissions"]), links)
+        session.execute(
+            insert(Base.metadata.tables["permissions"]),
+            {"id": PERM_FUNDING, "slug": f"payments:method:{INSTITUTIONAL_FUNDING}", "name": "Funding"},
+        )
         session.flush()
         yield _AsyncBridge(session), session
 
@@ -140,7 +144,8 @@ async def test_lecran_ne_liste_que_les_profils_qui_encaissent(
     settings = await service.get_settings(bridge)
 
     assert {r.role_name for r in settings.roles} == {"accountant", "cashier"}
-    assert [m.key for m in settings.methods] == list(SELECTABLE_METHODS)
+    assert [m.key for m in settings.methods] == list(CONFIGURABLE_METHODS)
+    assert all(INSTITUTIONAL_FUNDING not in role.allowed_methods for role in settings.roles)
     # L'écran doit pouvoir avertir que les espèces engagent une caisse.
     assert [m.key for m in settings.methods if m.requires_cash_drawer] == ["cash"]
 
@@ -277,3 +282,19 @@ async def test_le_changement_laisse_une_trace_dans_laudit(
         AuditLog.__table__.select().where(AuditLog.entity_type == "role")
     ).all()
     assert len(entries) == 1
+
+
+@pytest.mark.asyncio
+async def test_funding_permission_can_be_granted_and_revoked(db: tuple[Any, Session]) -> None:
+    bridge, _session = db
+    for methods in ([*SELECTABLE_METHODS, INSTITUTIONAL_FUNDING], list(SELECTABLE_METHODS)):
+        settings = await service.update_settings(
+            bridge,
+            PaymentMethodSettingsUpdate(
+                roles=[PaymentMethodRoleUpdate(role_id=ROLE_COMPTABLE, allowed_methods=methods)]
+            ),
+            updated_by=1,
+        )
+        by_role = {role.role_name: role.allowed_methods for role in settings.roles}
+        assert by_role["accountant"] == methods
+        assert INSTITUTIONAL_FUNDING not in by_role["cashier"]
