@@ -84,6 +84,16 @@ def method_label(key: str) -> str:
     return PAYMENT_METHOD_LABELS_FR.get(key, key)
 
 
+def method_label_with_funder(key: str, funder_name: str | None) -> str:
+    """Libelle du moyen, suivi du financeur historique quand il y en a un.
+
+    Module sans dependance service : le PDF de l'etat des frais et le journal
+    l'utilisent tous deux, sans que l'un importe l'autre.
+    """
+    label = method_label(key)
+    return f"{label} · {funder_name}" if funder_name else label
+
+
 def ordered_methods(present: object) -> list[str]:
     """Trie des moyens selon `DISPLAY_ORDER`, sans jamais en perdre un.
 
