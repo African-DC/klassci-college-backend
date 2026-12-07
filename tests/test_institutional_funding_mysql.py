@@ -22,9 +22,11 @@ from app.models.fee import EnrollmentFee, FeeCategory, FeeVariant, Payment, Paym
 from app.models.funding import FundingCategory, FundingOrganization
 from app.models.permission import Permission, Role, RolePermission, UserRole
 from app.models.user import Student, User
+from app.repositories.payment_filters import PaymentFilters
 from app.schemas.payment import EnrollmentPaymentCreate
 from app.services import enrollment_validation, fees_paid
 from app.services.payments import lifecycle, recording
+from app.services.payments.funding_summary import funding_summary
 from app.services.payments.remaining import remaining_cash
 
 URL = os.environ.get("DATABASE_URL", "")
@@ -208,13 +210,32 @@ async def test_institutional_lifecycle_real_mysql(monkeypatch: pytest.MonkeyPatc
                             reason="Justificatif bancaire vérifié",
                         )
                     assert exc.value.status_code == 409
+                    du_financeur = PaymentFilters(funding_organization_id=org_id)
+                    bilan = await funding_summary(db, filters=du_financeur)
+                    assert bilan.totals.total_validated == 60000
+                    assert bilan.organizations[0].name == "Mairie renommée"
+                    # Même avec le droit « annuler tout », la saisie ne défait
+                    # pas seule la décision du contrôleur.
+                    with pytest.raises(PermissionDeniedError):
+                        await lifecycle.cancel_payment(
+                            db,
+                            payment.id,
+                            reason="Versement comptabilisé deux fois",
+                            cancelled_by=maker.user_id,
+                            may_cancel_any=True,
+                            actor=maker,
+                        )
                     await lifecycle.cancel_payment(
                         db,
                         payment.id,
                         reason="Versement comptabilisé deux fois",
                         cancelled_by=checker.user_id,
                         may_cancel_any=True,
+                        actor=checker,
                     )
+                    bilan = await funding_summary(db, filters=du_financeur)
+                    assert bilan.totals.total_validated == 0
+                    assert bilan.totals.total_cancelled == 60000
                     assert await remaining_cash(db, enrollment_id) == Decimal("100000")
                     assert await fees_paid.paid_by_enrollment(db, enrollment_id) == {}
                     stored = await db.get(Payment, payment.id)

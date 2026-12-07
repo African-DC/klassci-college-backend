@@ -20,6 +20,7 @@ from app.repositories import funding_repository, payment_journal_repository
 from app.repositories.payment_filters import PaymentFilters
 from app.routers._pdf_helpers import binary_response, pdf_response
 from app.schemas.funding import FundingOption, FundingOptionPage
+from app.schemas.funding_summary import FundingSummaryResponse
 from app.schemas.payment import (
     CashierOption,
     CategoryLedgerResponse,
@@ -44,6 +45,7 @@ from app.services import (
     payments_journal_service,
 )
 from app.services.payments import methods as payment_methods
+from app.services.payments.funding_summary import funding_summary as summarize_funding
 from app.services.payments.scope import cashier_scope
 
 _XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -219,6 +221,63 @@ async def get_payments_summary(
             requested_received_by=received_by,
             can_read_all=can_read_all,
             current_user_id=current_user.user_id,
+        ),
+    )
+
+
+@router.get("/funding-summary", response_model=FundingSummaryResponse)
+async def get_funding_summary(
+    status_filter: str | None = Query(None, alias="status"),
+    method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
+    enrollment_fee_id: int | None = Query(None),
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
+    received_by: int | None = Query(
+        None, description="N'afficher que la caisse de cet encaisseur."
+    ),
+    search: str | None = Query(
+        None, description="Nom ou matricule de l'eleve, ou reference du versement."
+    ),
+    fee_category_id: int | None = Query(
+        None, description="Ne compter que la part imputee sur cette categorie."
+    ),
+    academic_year_id: int | None = Query(None, gt=0),
+    linked_year_only: bool = Query(False),
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
+    _: None = require_permission("payments:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FundingSummaryResponse:
+    """Bilan des prises en charge par financeur, mêmes filtres et même cloisonnement que la liste.
+
+    Déclaré avant `/{payment_id}` : sans cela, « funding-summary » serait lu
+    comme un identifiant de versement.
+    """
+    return await summarize_funding(
+        db,
+        filters=PaymentFilters(
+            status=status_filter,
+            method=method,
+            funding_organization_id=funding_organization_id,
+            class_id=class_id,
+            student_id=student_id,
+            enrollment_id=enrollment_id,
+            enrollment_fee_id=enrollment_fee_id,
+            date_from=date_from,
+            date_to=date_to,
+            search=search,
+            fee_category_id=fee_category_id,
+            academic_year_id=academic_year_id,
+            linked_year_only=linked_year_only,
+            received_by=cashier_scope(
+                requested_received_by=received_by,
+                can_read_all=can_read_all,
+                current_user_id=current_user.user_id,
+            ),
         ),
     )
 
@@ -765,6 +824,7 @@ async def cancel_payment(
         reason=data.reason,
         cancelled_by=current_user.user_id,
         may_cancel_any=may_cancel_any,
+        actor=current_user,
     )
 
 
@@ -798,6 +858,7 @@ async def reallocate_payment(
         reason=data.reason,
         reallocated_by=current_user.user_id,
         may_reallocate_any=may_reallocate_any,
+        actor=current_user,
     )
 
 

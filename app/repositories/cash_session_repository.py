@@ -5,19 +5,34 @@ from datetime import date as date_type
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import Date, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.payment_methods import DISPLAY_ORDER
+from app.core.payment_methods import DISPLAY_ORDER, INSTITUTIONAL_FUNDING
 from app.models.cash_session import LOCKED_STATUSES, CashSession, CashSessionStatus
 from app.models.fee import Payment, PaymentStatus
 from app.models.user import StaffProfile, User
 from app.repositories.user_repository import format_person_name
 
-# Les versements annulés, échoués ou remboursés ne sont plus dans le tiroir :
-# ils ne comptent ni dans le total encaissé ni dans le théorique espèces.
-_COUNTED_STATUSES = (PaymentStatus.COMPLETED.value, PaymentStatus.PENDING.value)
+
+def _compte_au_tiroir():
+    """Ce qui entre dans le total de la caisse du jour, et dans son théorique.
+
+    Les versements annulés, échoués ou remboursés n'y sont plus. Un versement
+    en attente compte, sauf une prise en charge : c'est l'engagement d'un tiers,
+    pas un encaissement, et il n'entre ni au total ni au théorique avant sa
+    validation. Ce prédicat est le seul à porter cette règle, pour que les trois
+    agrégats de la caisse ne divergent pas.
+    """
+    return or_(
+        Payment.status == PaymentStatus.COMPLETED.value,
+        and_(
+            Payment.status == PaymentStatus.PENDING.value,
+            Payment.method != INSTITUTIONAL_FUNDING,
+        ),
+    )
+
 
 # Ordre d'affichage des moyens de paiement. La liste elle-même vit dans
 # `app.core.payment_methods` ; ce ré-export garde les importeurs existants
@@ -125,7 +140,7 @@ async def aggregate_day(
         .where(
             Payment.received_by == cashier_user_id,
             cast(Payment.created_at, Date) == business_date,
-            Payment.status.in_(_COUNTED_STATUSES),
+            _compte_au_tiroir(),
         )
         .group_by(Payment.method)
     )
@@ -151,7 +166,7 @@ async def aggregate_date_by_cashier(
         .where(
             cast(Payment.created_at, Date) == business_date,
             Payment.received_by.is_not(None),
-            Payment.status.in_(_COUNTED_STATUSES),
+            _compte_au_tiroir(),
         )
         .group_by(Payment.received_by, Payment.method)
     )
@@ -268,7 +283,7 @@ async def aggregate_days_by_cashier(
         .where(
             Payment.received_by.in_(sorted({cashier_id for cashier_id, _ in pairs})),
             payment_day.in_(sorted({day for _, day in pairs})),
-            Payment.status.in_(_COUNTED_STATUSES),
+            _compte_au_tiroir(),
         )
         .group_by(Payment.received_by, payment_day, Payment.method)
     )
