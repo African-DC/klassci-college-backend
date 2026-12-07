@@ -37,6 +37,7 @@ class FeeShare:
 
     category_name: str
     amount: Decimal
+    category_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,11 @@ class JournalLine:
     cashier: str
     funding_organization_name: str | None = None
     funding_organization_id: int | None = None
+    student_id: int | None = None
+    class_id: int | None = None
+    class_name: str | None = None
+    academic_year_id: int | None = None
+    academic_year_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

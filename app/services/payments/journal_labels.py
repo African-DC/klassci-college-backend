@@ -43,7 +43,15 @@ def period_label(date_from: datetime | None, date_to: datetime | None) -> str:
 
 
 def filters_label(
-    *, status: str | None, method: str | None, funding_organization_id: int | None = None
+    *,
+    status: str | None,
+    method: str | None,
+    funding_organization_id: int | None = None,
+    class_id: int | None = None,
+    student_id: int | None = None,
+    enrollment_id: int | None = None,
+    fee_category_id: int | None = None,
+    academic_year_id: int | None = None,
 ) -> str:
     """Énumère les filtres appliqués, ou renvoie une chaîne vide.
 
@@ -58,6 +66,15 @@ def filters_label(
         parts.append(f"Moyen de paiement : {method_label(method)}")
     if funding_organization_id is not None:
         parts.append(f"Financeur n° {funding_organization_id}")
+    for label, identifier in (
+        ("Classe", class_id),
+        ("Élève", student_id),
+        ("Inscription", enrollment_id),
+        ("Catégorie de frais", fee_category_id),
+        ("Année scolaire", academic_year_id),
+    ):
+        if identifier is not None:
+            parts.append(f"{label} n° {identifier}")
     return " · ".join(parts)
 
 
