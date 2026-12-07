@@ -72,7 +72,8 @@ async def ensure_may_correct(
     décision du contrôleur ne se corrige que par quelqu'un qui passerait la même
     porte que la validation (`funding_policy.ensure_checker`). Cela vaut aussi
     pour le détenteur du droit « corriger tout » lorsqu'il est lui-même le
-    créateur : sa dérogation ne couvre pas sa propre prise en charge.
+    créateur. Seule exception, celle de la validation elle-même : l'école a ouvert
+    l'auto-validation et il en détient le droit (`funding:validate:self`).
 
     Sans validation (politique désactivée), c'est la règle caissier qui
     s'applique, inchangée. Sans `actor`, la correction d'une prise en charge
