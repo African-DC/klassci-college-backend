@@ -61,9 +61,9 @@ Le reçu d'une prise en charge validée s'imprime comme celui de tout versement,
 
 ### Bilan par organisme
 
-Au-dessus de la liste des versements, la carte « Prises en charge par organisme » apparaît dès qu'il existe une prise en charge sur la période affichée. Elle suit les filtres du journal : période, caissier, classe, élève, statut, etc. Elle est cloisonnée comme la liste : un caissier voit « Vos versements uniquement ».
+Dans Paiements, le bouton « Prises en charge » (« Financeurs » sur téléphone) apparaît dès qu'il existe une prise en charge sur la période affichée. Il ouvre un volet ; cliquer sur un organisme filtre la liste sur ses versements. Elle suit les filtres du journal : période, caissier, classe, élève, statut, etc. Elle est cloisonnée comme la liste : un caissier voit « Vos versements uniquement ».
 
-Colonnes du tableau :
+Montants affichés pour chaque organisme :
 
 - **Organisme** : le nom actuel de l'organisme, avec sa catégorie (mairie, ONG, etc.) en petit. Si l'organisme n'est plus identifiable, le nom figé sur le versement est affiché, puis « Financeur non renseigné ».
 - **Versements** : le nombre de versements distincts.
@@ -73,7 +73,7 @@ Colonnes du tableau :
 - **Rejeté** : annulé sans aucune trace de validation, c'est-à-dire refusé par le contrôleur.
 - **Annulé** : validé, puis annulé ensuite.
 
-Une ligne « Total » termine le tableau, et des cartes reprennent les mêmes montants.
+Le total reste visible en bas du volet.
 
 **Limite connue.** Une prise en charge encaissée sans validation (la direction a coupé le contrôle), puis annulée plus tard, tombe dans « Rejeté ». Elle était pourtant validée, et rien dans les données ne garde ce passage.
 
