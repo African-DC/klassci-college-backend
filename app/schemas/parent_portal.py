@@ -116,6 +116,7 @@ class PaymentDetail(BaseModel):
     status: str
     reference: str | None
     created_at: datetime
+    funding_organization_name: str | None = None
 
 
 class FeeDetail(BaseModel):
@@ -131,6 +132,7 @@ class FeeDetail(BaseModel):
     #: l'ecran affiche un montant sans jamais dire ce qu'il achete.
     entitlements: list[FeeEntitlement] = Field(default_factory=list)
     payments: list[PaymentDetail]
+    paid_amount: Decimal | None = None
 
 
 class ChildFeesResponse(ArrearsOutsideYear):
