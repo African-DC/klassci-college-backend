@@ -52,6 +52,8 @@ class PaymentFilters:
     # Legacy annual clients retain orphan-date fallback when this is False.
     linked_year_only: bool = False
     funding_organization_id: int | None = None
+    class_id: int | None = None
+    student_id: int | None = None
 
 
 def apply_payment_filters[S: Select](stmt: S, filters: PaymentFilters) -> S:
@@ -66,6 +68,18 @@ def apply_payment_filters[S: Select](stmt: S, filters: PaymentFilters) -> S:
         stmt = stmt.where(
             Payment.method == "institutional_funding",
             Payment.funding_organization_id == filters.funding_organization_id,
+        )
+    if filters.class_id is not None:
+        stmt = stmt.where(
+            Payment.enrollment_id.in_(
+                select(Enrollment.id).where(Enrollment.class_id == filters.class_id)
+            )
+        )
+    if filters.student_id is not None:
+        stmt = stmt.where(
+            Payment.enrollment_id.in_(
+                select(Enrollment.id).where(Enrollment.student_id == filters.student_id)
+            )
         )
     if filters.enrollment_id is not None:
         stmt = stmt.where(Payment.enrollment_id == filters.enrollment_id)

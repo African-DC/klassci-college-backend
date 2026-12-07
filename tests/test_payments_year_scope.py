@@ -255,3 +255,56 @@ async def test_funding_identity_filters_list_summary_and_journal(db: Session) ->
         bridge, q="", page=1, size=25, received_by=None
     )
     assert total == 2 and {row[0] for row in all_options} == {10, 11}
+
+
+@pytest.mark.asyncio
+async def test_class_student_enrollment_filters_share_journal_scope(db: Session) -> None:
+    bridge = _Pont(db)
+    for filters, expected in (
+        (PaymentFilters(class_id=1, student_id=1), {1, 2}),
+        (PaymentFilters(enrollment_id=10, class_id=1, student_id=1), {1}),
+        (PaymentFilters(class_id=999), set()),
+        (PaymentFilters(student_id=999), set()),
+    ):
+        rows, count = await repo.list_payments(bridge, filters=filters, page=1, size=20)
+        summary = await query.get_payments_summary(bridge, filters=filters, received_by=CAISSIERE)
+        journal = await payment_journal_repository.list_for_journal(bridge, filters)
+        assert {row.id for row in rows} == expected == {row.id for row in journal}
+        assert count == summary.payment_count == len(expected)
+
+
+@pytest.mark.asyncio
+async def test_journal_dimension_options_respect_cashier_and_year(db: Session) -> None:
+    other = _versement(90, 11, "1000")
+    other.received_by = 8
+    db.add(other)
+    db.flush()
+    bridge = _Pont(db)
+    for kind in ("classes", "students"):
+        rows, total = await payment_journal_repository.list_journal_dimensions(
+            bridge,
+            kind=kind,
+            q="",
+            page=1,
+            size=25,
+            filters=PaymentFilters(received_by=CAISSIERE, academic_year_id=ANNEE_COURANTE),
+        )
+        assert total == 1 and [row[0] for row in rows] == [1]
+        rows, total = await payment_journal_repository.list_journal_dimensions(
+            bridge,
+            kind=kind,
+            q="",
+            page=1,
+            size=25,
+            filters=PaymentFilters(received_by=999),
+        )
+        assert total == 0 and rows == []
+    rows, total = await payment_journal_repository.list_journal_dimensions(
+        bridge,
+        kind="students",
+        q="Aya",
+        page=1,
+        size=25,
+        filters=PaymentFilters(received_by=CAISSIERE, class_id=999),
+    )
+    assert total == 0 and rows == []

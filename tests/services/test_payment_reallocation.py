@@ -442,3 +442,21 @@ async def test_le_refus_nomme_le_geste_refuse(db: _AsyncBridge) -> None:
 
     assert exc.value.status_code == 409
     assert "réimputé" in exc.value.detail
+
+
+async def test_funding_reallocation_preserves_snapshot_and_amount(db: _AsyncBridge) -> None:
+    payment = db._session.get(Payment, VERSEMENT)
+    assert payment is not None
+    payment.method = "institutional_funding"
+    payment.funding_organization_id = 42
+    payment.funding_organization_name = "Mairie historique"
+    db._session.flush()
+
+    await _deplacer(db)
+
+    assert payment.method == "institutional_funding"
+    assert payment.funding_organization_id == 42
+    assert payment.funding_organization_name == "Mairie historique"
+    assert payment.amount == Decimal("104000")
+    assert sum(_imputations(db).values()) == payment.amount
+    assert payment.status == PaymentStatus.COMPLETED
