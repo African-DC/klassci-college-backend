@@ -21,6 +21,9 @@ class EvaluationCreate(BaseModel):
     class_id: int
     academic_year_id: int
     trimester: int = Field(ge=1, le=3)
+    # Optional — auto-resolved from current_user when an enseignant crée.
+    # Required when an admin/staff délégué crée pour un prof.
+    teacher_id: int | None = None
 
 
 class EvaluationResponse(BaseModel):
@@ -42,6 +45,15 @@ class EvaluationResponse(BaseModel):
     created_at: datetime
 
 
+class EvaluationListResponse(BaseModel):
+    """Enveloppe paginée. `total` porte le compte de l'école, pas de la page."""
+
+    items: list[EvaluationResponse]
+    total: int
+    page: int
+    size: int
+
+
 # ---------------------------------------------------------------------------
 # Grade
 # ---------------------------------------------------------------------------
@@ -57,6 +69,10 @@ class GradeResponse(BaseModel):
 class GradeEntry(BaseModel):
     student_id: int
     value: float | None = Field(None, ge=0, le=20)
+    # Élève absent le jour de l'épreuve : zéro d'office. Distinct d'une case
+    # laissée vide, qui signifie seulement « pas encore corrigé ». C'est ce
+    # marquage qui permet ensuite un billet d'annulation de zéro.
+    absent: bool = False
 
 
 class GradeBatchUpdate(BaseModel):
@@ -87,23 +103,3 @@ class GradesSummaryResponse(BaseModel):
     trimester: int
     students: list[StudentSummary]
     subjects: list[SubjectSummary]
-
-
-# ---------------------------------------------------------------------------
-# Bulletin
-# ---------------------------------------------------------------------------
-
-
-class BulletinGenerateRequest(BaseModel):
-    class_id: int
-    trimester: int = Field(ge=1, le=3)
-    academic_year_id: int
-
-
-class BulletinGenerateResponse(BaseModel):
-    task_id: str
-
-
-class BulletinTaskStatusResponse(BaseModel):
-    status: str  # "pending" | "running" | "success" | "failed"
-    bulletin_urls: list[str] | None = None

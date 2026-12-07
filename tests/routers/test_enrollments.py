@@ -102,6 +102,24 @@ def test_list_enrollments_with_filters() -> None:
     assert call_kwargs["size"] == 10
 
 
+def test_list_enrollments_accepte_le_filtre_a_valider() -> None:
+    """La queue du jour n'est pas un statut unique : l'écran l'envoie telle quelle."""
+    _override_deps()
+    try:
+        with patch(
+            "app.routers.enrollments.enrollment_service.list_enrollments",
+            new_callable=AsyncMock,
+            return_value=SAMPLE_LIST,
+        ) as mock_list:
+            with TestClient(app) as client:
+                resp = client.get("/enrollments?status=a_valider")
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 200
+    assert mock_list.call_args.kwargs["status"] == "a_valider"
+
+
 def test_list_enrollments_unauthenticated() -> None:
     """GET /enrollments sans token → 401."""
     with TestClient(app) as client:
@@ -214,21 +232,45 @@ def test_update_enrollment_invalid_status() -> None:
 # ---------------------------------------------------------------------------
 
 
+MOTIF = "Inscription saisie deux fois le 12 aout"
+
+
 def test_delete_enrollment_success() -> None:
-    """DELETE /enrollments/1 → 204."""
+    """DELETE /enrollments/1 avec le motif dans le corps → 204."""
     _override_deps()
     try:
         with patch(
-            "app.routers.enrollments.enrollment_service.delete_enrollment",
+            "app.routers.enrollments.archive_service.purge_record",
             new_callable=AsyncMock,
             return_value=None,
-        ):
+        ) as purge:
+            with TestClient(app) as client:
+                resp = client.request("DELETE", "/enrollments/1", json={"reason": MOTIF})
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 204
+    # Le geste passe par le chemin commun de la corbeille, avec le motif.
+    assert purge.await_args.kwargs["reason"] == MOTIF
+
+
+def test_delete_enrollment_sans_motif_est_refuse() -> None:
+    """Sans motif, rien ne part : le journal dirait qu'une inscription a
+    disparu sans dire pourquoi."""
+    _override_deps()
+    try:
+        with patch(
+            "app.routers.enrollments.archive_service.purge_record",
+            new_callable=AsyncMock,
+            return_value=None,
+        ) as purge:
             with TestClient(app) as client:
                 resp = client.delete("/enrollments/1")
     finally:
         _clear_deps()
 
-    assert resp.status_code == 204
+    assert resp.status_code == 422
+    purge.assert_not_awaited()
 
 
 def test_delete_enrollment_not_found() -> None:
@@ -238,12 +280,12 @@ def test_delete_enrollment_not_found() -> None:
     _override_deps()
     try:
         with patch(
-            "app.routers.enrollments.enrollment_service.delete_enrollment",
+            "app.routers.enrollments.archive_service.purge_record",
             new_callable=AsyncMock,
             side_effect=NotFoundError("Enrollment", 999),
         ):
             with TestClient(app) as client:
-                resp = client.delete("/enrollments/999")
+                resp = client.request("DELETE", "/enrollments/999", json={"reason": MOTIF})
     finally:
         _clear_deps()
 
@@ -290,3 +332,113 @@ def test_get_enrollment_not_found() -> None:
         _clear_deps()
 
     assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# POST /enrollments/{id}/validate
+# ---------------------------------------------------------------------------
+
+
+def test_validate_enrollment_success() -> None:
+    """POST /enrollments/1/validate → 200 + status valide."""
+    validated = SAMPLE_ENROLLMENT.model_copy(update={"status": "valide"})
+    _override_deps()
+    try:
+        with patch(
+            "app.routers.enrollments.enrollment_validation.validate_enrollment",
+            new_callable=AsyncMock,
+            return_value=validated,
+        ):
+            with TestClient(app) as client:
+                resp = client.post("/enrollments/1/validate")
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "valide"
+
+
+def test_validate_enrollment_already_validated() -> None:
+    """POST /enrollments/1/validate déjà validée → 422 message FR."""
+    from app.core.exceptions import BusinessValidationError
+
+    _override_deps()
+    try:
+        with patch(
+            "app.routers.enrollments.enrollment_validation.validate_enrollment",
+            new_callable=AsyncMock,
+            side_effect=BusinessValidationError("Cette inscription est déjà validée."),
+        ):
+            with TestClient(app) as client:
+                resp = client.post("/enrollments/1/validate")
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 422
+    assert "déjà validée" in resp.json()["detail"]
+
+
+def test_validate_enrollment_not_found() -> None:
+    """POST /enrollments/999/validate → 404."""
+    from app.core.exceptions import NotFoundError
+
+    _override_deps()
+    try:
+        with patch(
+            "app.routers.enrollments.enrollment_validation.validate_enrollment",
+            new_callable=AsyncMock,
+            side_effect=NotFoundError("Enrollment", 999),
+        ):
+            with TestClient(app) as client:
+                resp = client.post("/enrollments/999/validate")
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# PATCH /enrollments/{id} vers « valide » : c'est une validation
+# ---------------------------------------------------------------------------
+
+
+def test_l_edition_lit_le_droit_de_valider_quand_on_demande_valide() -> None:
+    """La route lit le droit et le transmet ; le service décide s'il s'agit
+    d'une transition et refuse sans ce droit (voir ses propres tests)."""
+    _override_deps()
+    service = AsyncMock(return_value=SAMPLE_ENROLLMENT)
+    try:
+        with (
+            patch(
+                "app.routers.enrollments.resolve_permission",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+            patch("app.routers.enrollments.enrollment_service.update_enrollment", service),
+            TestClient(app) as client,
+        ):
+            resp = client.patch("/enrollments/1", json={"status": "valide"})
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 200
+    assert service.call_args.kwargs["peut_valider"] is False
+
+
+def test_modifier_les_notes_ne_lit_pas_le_droit_de_valider() -> None:
+    _override_deps()
+    service = AsyncMock(return_value=SAMPLE_ENROLLMENT)
+    droit = AsyncMock(return_value=True)
+    try:
+        with (
+            patch("app.routers.enrollments.resolve_permission", droit),
+            patch("app.routers.enrollments.enrollment_service.update_enrollment", service),
+            TestClient(app) as client,
+        ):
+            resp = client.patch("/enrollments/1", json={"notes": "dossier complet"})
+    finally:
+        _clear_deps()
+
+    assert resp.status_code == 200
+    droit.assert_not_called()
+    assert service.call_args.kwargs["peut_valider"] is False

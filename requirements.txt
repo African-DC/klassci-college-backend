@@ -1,20 +1,54 @@
-fastapi==0.115.6
+fastapi==0.162.0
+# FastAPI telemetry calls get_logger with positional scope arguments; API 1.46.0
+# rejects them (E2E 47413089708, health HTTP 500). Keep the verified 1.45.3.
+opentelemetry-api==1.45.3
+# Épinglée explicitement : openai-agents (agent Nanan) exige starlette>=1.3.1,
+# et FastAPI 0.115 la plafonnait sous 0.42.
+starlette==1.10.0
 uvicorn[standard]==0.32.1
-sqlalchemy[asyncio]==2.0.36
-aiomysql==0.3.0
-alembic==1.14.0
-pydantic[email]==2.10.3
-pydantic-settings==2.7.0
+sqlalchemy[asyncio]==2.0.49
+aiomysql==0.3.2
+# PyMySQL 1.2.0 casse la connexion ici : rester sur 1.1.1.
+PyMySQL==1.1.1
+alembic==1.18.4
+pydantic[email]==2.14.2
+pydantic-settings==2.14.2
 bcrypt==4.2.1
-PyJWT==2.12.0
-cryptography==46.0.5
+PyJWT==2.14.0
+cryptography==50.0.0
 redis==5.2.1
 celery==5.4.0
+kombu==5.4.2
 httpx==0.28.1
-python-multipart==0.0.22
-boto3==1.35.81
-twilio==9.4.0
+python-multipart==0.0.32
+boto3==1.42.97
+twilio==9.10.5
 ortools>=9.10
-weasyprint==62.3
+weasyprint==70.0
+# Borne haute héritée de weasyprint 62.3, dont pydyf 0.12+ cassait le rendu
+# (Stream.transform retiré → AttributeError). weasyprint 70 exige pydyf>=0.11
+# sans borne haute : la résolution donne 0.11.0, qui satisfait les
+# deux. On garde le plafond le temps de vérifier 0.12 sur un vrai document ;
+# la raison écrite ici n'est plus celle d'origine.
+pydyf>=0.11.0,<0.12
+# ppf-datamatrix : génération de Datamatrix (norme 2D-Doc / Cachet Électronique
+# Visible) en pur Python, rendu SVG → aucune dépendance native. Imprimé sur les
+# documents officiels comme cachet signé pour la vérification publique.
+ppf-datamatrix==0.2
+# segno : génération de codes QR en pur Python, rendu SVG → aucune dépendance
+# native. Ne remplace pas ppf-datamatrix ci-dessus : le Datamatrix répond à la
+# norme 2D-Doc du sceau documentaire, le QR répond à « l'appareil photo natif
+# d'un téléphone doit savoir le lire » — nécessaire pour la reprise de photo par
+# téléphone, et qu'un Datamatrix ne sait pas faire.
+segno==1.6.6
+# openpyxl : génération de classeurs Excel (.xlsx) en pur Python — export des
+# statistiques DREN. Aucune dépendance native, install rapide.
+openpyxl==3.1.5
+# Exports des enseignants en document Word éditable.
+python-docx==1.2.0
 rapidfuzz==3.12.2
-sentry-sdk[fastapi]==2.18.0
+sentry-sdk[fastapi]==2.73.0
+click==8.1.7
+keyring==25.5.0
+keyrings.alt==5.0.2
+tabulate==0.9.0

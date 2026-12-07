@@ -7,6 +7,7 @@ from email.mime.text import MIMEText
 from pathlib import Path
 
 from app.core.config import settings
+from app.core.log_safety import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ def send_email(
     (best-effort — n'interrompt pas le flow appelant).
     """
     if not _is_configured():
-        logger.warning("SMTP not configured — email to %s skipped", to_email)
+        logger.warning("SMTP not configured — email to %s skipped", log_safe(to_email))
         return False
 
     msg = MIMEMultipart("alternative")
@@ -65,10 +66,10 @@ def send_email(
             if settings.SMTP_USER and settings.SMTP_PASSWORD:
                 server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(settings.SMTP_FROM_EMAIL, to_email, msg.as_string())
-        logger.info("Email sent to %s — subject: %s", to_email, subject)
+        logger.info("Email sent to %s — subject: %s", log_safe(to_email), log_safe(subject))
         return True
     except Exception:
-        logger.exception("Failed to send email to %s", to_email)
+        logger.exception("Failed to send email to %s", log_safe(to_email))
         return False
 
 
@@ -77,23 +78,24 @@ def send_tenant_welcome(
     admin_email: str,
     admin_first_name: str,
     school_name: str,
-    tenant_slug: str,
+    login_url: str,
     temp_password: str,
-    base_domain: str = "college.klassci.com",
 ) -> bool:
     """Envoie l'email de bienvenue au nouvel admin tenant après provisioning.
 
-    Inclut URL personnalisée du tenant, identifiants temporaires, et CTA login.
-    Best-effort : si SMTP indisponible, log mais ne raise pas (le tenant existe
-    déjà en DB, on ne veut pas rollback à cause d'un email).
+    ``login_url`` est construit par l'appelant à partir de
+    ``settings.PUBLIC_LOGIN_URL_TEMPLATE`` — l'email service ne devine plus
+    le pattern d'URL (subdomain vs query param vs custom domain).
+
+    Best-effort : si SMTP indisponible, log mais ne raise pas (le tenant
+    existe déjà en DB, on ne veut pas rollback à cause d'un email).
     """
-    tenant_url = f"https://{tenant_slug}.{base_domain}"
     context = {
         "admin_first_name": admin_first_name or "Administrateur",
         "school_name": school_name,
         "admin_email": admin_email,
         "temp_password": temp_password,
-        "tenant_url": tenant_url,
+        "tenant_url": login_url,
     }
 
     html_body = _render_template("tenant_welcome.html", **context)

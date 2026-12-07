@@ -7,12 +7,10 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditAction, audit_log
-from app.core.exceptions import BusinessValidationError, NotFoundError
-from app.models.academic import SchoolSettings
+from app.core.exceptions import BusinessValidationError
 from app.models.grade import Bulletin, CouncilDecision, Mention
 from app.repositories import reports_repository as repo
 from app.schemas.reports import (
@@ -21,7 +19,7 @@ from app.schemas.reports import (
     BulletinResponse,
     SubjectAverageResponse,
 )
-from app.services.pdf_service import generate_bulletin_pdf
+from app.services.bulletin_document_service import get_bulletin_pdf as get_bulletin_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +78,10 @@ def _bulletin_to_response(bulletin: Bulletin, total_students: int) -> BulletinRe
         id=bulletin.id,
         student_id=bulletin.student_id,
         student_name=_student_full_name(bulletin.student) if bulletin.student else "",
+        student_photo_url=bulletin.student.photo_url if bulletin.student else None,
+        student_enrollment_number=(
+            bulletin.student.enrollment_number if bulletin.student else None
+        ),
         class_id=bulletin.class_id,
         class_name=bulletin.class_.name if bulletin.class_ else "",
         academic_year_id=bulletin.academic_year_id,
@@ -295,7 +297,9 @@ async def generate_bulletins(
     await db.commit()
 
     # 9. Reload bulletins with relations for response
-    bulletins = await repo.list_bulletins_for_class(db, class_id, trimester, academic_year_id)
+    bulletins = await repo.list_bulletins(
+        db, class_id=class_id, trimester=trimester, academic_year_id=academic_year_id
+    )
     return BulletinGenerateResponse(
         message=f"Generated {len(bulletins)} bulletins for trimester {trimester}",
         generated=len(bulletins),
@@ -310,75 +314,54 @@ async def generate_bulletins(
 
 async def list_bulletins(
     db: AsyncSession,
-    class_id: int,
-    trimester: int,
-    academic_year_id: int,
+    *,
+    class_id: int | None = None,
+    trimester: int | None = None,
+    academic_year_id: int | None = None,
+    is_published: bool | None = None,
+    page: int = 1,
+    size: int = 20,
 ) -> BulletinListResponse:
-    """Liste les bulletins generes pour une classe/trimestre."""
-    bulletins = await repo.list_bulletins_for_class(db, class_id, trimester, academic_year_id)
-    total_students = await repo.count_enrolled_students(db, class_id, academic_year_id)
+    """Une page de bulletins. Tous les filtres sont optionnels.
+
+    `total` est le nombre de bulletins correspondant aux filtres pour toute
+    l'école, indépendant de la page affichée : un écran qui annonce un
+    effectif doit lire l'enveloppe et jamais compter `items`.
+    """
+    bulletins, total = await repo.list_bulletins_page(
+        db,
+        class_id=class_id,
+        trimester=trimester,
+        academic_year_id=academic_year_id,
+        is_published=is_published,
+        page=page,
+        size=size,
+    )
+    counts = await repo.count_enrolled_students_by_class_year(
+        db,
+        sorted({b.class_id for b in bulletins}),
+        sorted({b.academic_year_id for b in bulletins}),
+    )
     return BulletinListResponse(
-        items=[_bulletin_to_response(b, total_students) for b in bulletins],
-        total=len(bulletins),
+        items=[
+            _bulletin_to_response(b, counts.get((b.class_id, b.academic_year_id), 0))
+            for b in bulletins
+        ],
+        total=total,
+        page=page,
+        size=size,
     )
 
 
-# ---------------------------------------------------------------------------
-# Get bulletin PDF
-# ---------------------------------------------------------------------------
-
-
-async def _get_school_settings(db: AsyncSession) -> dict[str, Any]:
-    """Fetch the singleton SchoolSettings row."""
-    stmt = select(SchoolSettings).limit(1)
-    result = await db.execute(stmt)
-    settings = result.scalar_one_or_none()
-    if settings is None:
-        return {"school_name": "Etablissement", "ministry_code": None}
-    return {
-        "school_name": settings.school_name,
-        "ministry_code": settings.ministry_code,
-        "address": settings.address,
-        "phone": settings.phone,
-    }
-
-
-async def get_bulletin_pdf(db: AsyncSession, bulletin_id: int) -> bytes:
-    """Generate and return the PDF bytes of a bulletin."""
+async def get_bulletin_response(db: AsyncSession, bulletin_id: int) -> BulletinResponse | None:
+    """Retourne un bulletin complet par identifiant ou None si introuvable."""
     bulletin = await repo.get_bulletin_by_id(db, bulletin_id)
     if bulletin is None:
-        raise NotFoundError("Bulletin", bulletin_id)
-
+        return None
     total_students = await repo.count_enrolled_students(
         db, bulletin.class_id, bulletin.academic_year_id
     )
-    school = await _get_school_settings(db)
-
-    subject_averages = [
-        {
-            "subject_name": sa.subject.name if sa.subject else "",
-            "average": sa.average,
-            "coefficient": sa.coefficient,
-        }
-        for sa in (bulletin.subject_averages or [])
-    ]
-
-    bulletin_data = {
-        "student_name": _student_full_name(bulletin.student) if bulletin.student else "",
-        "class_name": bulletin.class_.name if bulletin.class_ else "",
-        "trimester": bulletin.trimester,
-        "academic_year_name": bulletin.academic_year.name if bulletin.academic_year else "",
-        "average": bulletin.average,
-        "rank": bulletin.rank,
-        "total_students": total_students,
-        "mention": bulletin.mention,
-        "council_decision": bulletin.council_decision,
-        "teacher_comment": bulletin.teacher_comment,
-        "subject_averages": subject_averages,
-        "generated_at": bulletin.generated_at,
-    }
-
-    return generate_bulletin_pdf(bulletin_data, school)
+    return _bulletin_to_response(bulletin, total_students)
 
 
 # ---------------------------------------------------------------------------
@@ -403,7 +386,7 @@ async def publish_bulletins(
             Bulletin.class_id == class_id,
             Bulletin.trimester == trimester,
             Bulletin.academic_year_id == academic_year_id,
-            not Bulletin.is_published,
+            Bulletin.is_published.is_(False),
         )
         .values(is_published=True)
     )
@@ -417,8 +400,8 @@ async def publish_bulletins(
             from app.models.notification import NotificationType
             from app.services import notification_dispatch_service as notif
 
-            bulletins = await repo.list_bulletins_for_class(
-                db, class_id, trimester, academic_year_id
+            bulletins = await repo.list_bulletins(
+                db, class_id=class_id, trimester=trimester, academic_year_id=academic_year_id
             )
             for b in bulletins:
                 if b.student and b.student.user_id:

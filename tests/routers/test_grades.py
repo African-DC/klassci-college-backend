@@ -1,10 +1,10 @@
-"""Tests des endpoints /evaluations, /grades et /bulletins."""
+"""Tests des endpoints /evaluations et /grades."""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -83,19 +83,35 @@ def _clear_deps() -> None:
 
 
 def test_list_evaluations_success() -> None:
-    """GET /evaluations → 200 + liste."""
+    """GET /evaluations → 200 + enveloppe paginée."""
     _override_deps()
     try:
         with patch(
             "app.services.grades_service.list_evaluations",
-            new=AsyncMock(return_value=[SAMPLE_EVAL]),
+            new=AsyncMock(
+                return_value={"items": [SAMPLE_EVAL], "total": 772, "page": 1, "size": 20}
+            ),
         ):
             with TestClient(app) as client:
                 resp = client.get("/evaluations?class_id=3")
         assert resp.status_code == 200
         data = resp.json()
-        assert isinstance(data, list)
-        assert data[0]["title"] == "Contrôle de Maths T1"
+        assert data["items"][0]["title"] == "Contrôle de Maths T1"
+        # Le total est celui de l'école, pas celui de la page rendue.
+        assert data["total"] == 772
+        assert data["page"] == 1
+        assert data["size"] == 20
+    finally:
+        _clear_deps()
+
+
+def test_list_evaluations_rejects_an_oversized_page() -> None:
+    """GET /evaluations?size=500 → 422 : le plafond du projet est 100."""
+    _override_deps()
+    try:
+        with TestClient(app) as client:
+            resp = client.get("/evaluations?size=500")
+        assert resp.status_code == 422
     finally:
         _clear_deps()
 
@@ -162,6 +178,46 @@ def test_create_evaluation_invalid_coefficient() -> None:
                 },
             )
         assert resp.status_code == 422
+    finally:
+        _clear_deps()
+
+
+def test_create_evaluation_rejects_subject_not_taught_at_class() -> None:
+    """POST /evaluations avec une paire (class_id, subject_id) incohérente → 422 FR.
+
+    Le service délègue à curriculum_service.validate_subject_class_pair() qui lève
+    BusinessValidationError. Le message doit rester actionnable pour l'admin —
+    on évite les jargons techniques type "FK constraint".
+    """
+    _override_deps()
+    try:
+        from app.core.exceptions import BusinessValidationError
+
+        with patch(
+            "app.services.grades_service.create_evaluation",
+            new=AsyncMock(
+                side_effect=BusinessValidationError(
+                    "Cette matière n'est pas enseignée dans cette classe."
+                )
+            ),
+        ):
+            with TestClient(app) as client:
+                resp = client.post(
+                    "/evaluations",
+                    json={
+                        "title": "Contrôle",
+                        "type": "controle",
+                        "date": str(TODAY),
+                        "coefficient": 1,
+                        "subject_id": 999,
+                        "class_id": 3,
+                        "academic_year_id": 1,
+                        "trimester": 1,
+                    },
+                )
+        assert resp.status_code == 422
+        detail = resp.json().get("detail", "")
+        assert "n'est pas enseignée" in detail
     finally:
         _clear_deps()
 
@@ -291,78 +347,5 @@ def test_get_summary_success() -> None:
         _clear_deps()
 
 
-# ---------------------------------------------------------------------------
-# POST /bulletins/generate
-# ---------------------------------------------------------------------------
-
-
-def test_generate_bulletins_success() -> None:
-    """POST /bulletins/generate → 202 + task_id."""
-    _override_deps()
-    try:
-        mock_response = MagicMock()
-        mock_response.task_id = "celery-uuid-123"
-
-        with patch(
-            "app.services.grades_service.generate_bulletins",
-            new=AsyncMock(return_value={"task_id": "celery-uuid-123"}),
-        ):
-            with TestClient(app) as client:
-                resp = client.post(
-                    "/bulletins/generate",
-                    json={"class_id": 3, "trimester": 1, "academic_year_id": 1},
-                )
-        assert resp.status_code == 202
-        data = resp.json()
-        assert "task_id" in data
-    finally:
-        _clear_deps()
-
-
-# ---------------------------------------------------------------------------
-# GET /bulletins/tasks/{task_id}
-# ---------------------------------------------------------------------------
-
-
-def test_get_bulletin_task_status_success() -> None:
-    """GET /bulletins/tasks/xxx → 200 + status."""
-    _override_deps()
-    try:
-        mock_result = MagicMock()
-        mock_result.status = "SUCCESS"
-        mock_result.result = {"bulletin_urls": ["https://example.com/bulletin.pdf"]}
-
-        with patch(
-            "app.routers.grades.celery_app.AsyncResult",
-            return_value=mock_result,
-        ):
-            with TestClient(app) as client:
-                resp = client.get("/bulletins/tasks/celery-uuid-123")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "success"
-        assert data["bulletin_urls"] == ["https://example.com/bulletin.pdf"]
-    finally:
-        _clear_deps()
-
-
-def test_get_bulletin_task_status_pending() -> None:
-    """GET /bulletins/tasks/xxx → status=pending."""
-    _override_deps()
-    try:
-        mock_result = MagicMock()
-        mock_result.status = "PENDING"
-        mock_result.result = None
-
-        with patch(
-            "app.routers.grades.celery_app.AsyncResult",
-            return_value=mock_result,
-        ):
-            with TestClient(app) as client:
-                resp = client.get("/bulletins/tasks/celery-uuid-456")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "pending"
-        assert data["bulletin_urls"] is None
-    finally:
-        _clear_deps()
+# Bulletin endpoints removed from grades router (#103) — Celery Puppeteer flow
+# replaced by sync WeasyPrint via /reports/bulletins/* (see tests/routers/test_reports.py).
