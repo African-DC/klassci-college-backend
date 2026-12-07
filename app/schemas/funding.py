@@ -5,9 +5,14 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-Code = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+Code = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$"),
+]
 CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
-OrganizationName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+OrganizationName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+]
 
 
 class CategoryUpdate(BaseModel):

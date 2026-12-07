@@ -1,7 +1,5 @@
 """Mutations du catalogue avec audit, sans écrire de paiement."""
 
-from typing import TypeVar
-
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,13 +7,17 @@ from app.core.audit import AuditAction, audit_log
 from app.core.exceptions import BusinessValidationError, ConflictError, NotFoundError
 from app.models.funding import FundingCategory, FundingOrganization
 from app.repositories import funding_repository as repo
-from app.schemas.funding import CategoryCreate, CategoryUpdate, OrganizationCreate, OrganizationUpdate
+from app.schemas.funding import (
+    CategoryCreate,
+    CategoryUpdate,
+    OrganizationCreate,
+    OrganizationUpdate,
+)
 
 
-T = TypeVar("T", FundingCategory, FundingOrganization)
-
-
-async def _entry(db: AsyncSession, model: type[T], entry_id: int) -> T:
+async def _entry[T: (FundingCategory, FundingOrganization)](
+    db: AsyncSession, model: type[T], entry_id: int
+) -> T:
     row = await repo.get_entry(db, model, entry_id, lock=True)
     if row is None:
         raise NotFoundError(model.__name__, entry_id)
@@ -97,7 +99,7 @@ async def update_organization(
     return row
 
 
-async def set_active(
+async def set_active[T: (FundingCategory, FundingOrganization)](
     db: AsyncSession, model: type[T], entry_id: int, active: bool, *, actor: int
 ) -> T:
     row = await _entry(db, model, entry_id)
