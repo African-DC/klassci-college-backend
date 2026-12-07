@@ -16,6 +16,8 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.schema import CreateSchema
 
 from app.core.config import settings
 from app.core.database import management_database_url, tenant_database_url
@@ -29,26 +31,34 @@ from app.services.tenants.permissions import ALL_PERMISSIONS, ROLE_DEFINITIONS
 logger = logging.getLogger(__name__)
 
 
+class CreateTenantSchema(CreateSchema):
+    """MySQL DDL with a validated schema identifier and fixed encoding."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(validate_tenant_slug(name), if_not_exists=True)
+
+
+@compiles(CreateTenantSchema, "mysql")
+def _compile_tenant_schema(element, compiler, **kw) -> str:
+    # SQLAlchemy's DDL compiler quotes the identifier; the suffix is constant.
+    return (
+        compiler.visit_create_schema(element, **kw)
+        + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+    )
+
+
 async def create_tenant_database(tenant_slug: str) -> None:
     """Step 1: create the MySQL database for the tenant (idempotent).
 
-    Re-validates the slug at the boundary even though callers (provision_tenant
-    and the BE-7 operations layer) are expected to have already done so. The
-    slug ends up in raw SQL via f-string because MySQL ``CREATE DATABASE``
-    does not accept parameter binding for the database name — defense in
-    depth via strict regex is the only available control.
+    Validate before opening a connection. MySQL identifiers cannot be bound
+    as values; use SQLAlchemy's structured schema DDL and identifier quoting.
     """
     validate_tenant_slug(tenant_slug)
     async with short_lived_engine(
         management_database_url(), isolation_level="AUTOCOMMIT"
     ) as engine:
         async with engine.begin() as conn:
-            await conn.execute(
-                text(
-                    f"CREATE DATABASE IF NOT EXISTS `{tenant_slug}` "
-                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-                )
-            )
+            await conn.execute(CreateTenantSchema(tenant_slug))
             logger.info("Database '%s' created", tenant_slug)
 
 

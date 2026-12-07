@@ -239,6 +239,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Les frais d'inscription, dus en totalité le jour de l'inscription, étaient étalés sur les tranches de scolarité : l'échéancier réclamait 43 750 F fin novembre là où l'école attend 37 000 F à la rentrée puis 30 800 F. Une famille pouvait ainsi se voir retenir un certificat sur un calendrier que l'école n'avait jamais annoncé *(comptable, parent, secrétariat)*
 - Un montant ferme ne réclame jamais plus qu'un élève ne doit : un affecté subventionné ne se voit plus présenter l'échéancier d'un non affecté *(comptable)*
 ### Security
+- Console SQL : aperçu réservé à la plateforme ; exécution brute désactivée par défaut et réactivable uniquement pour maintenance contrôlée *(super-admin, devops)*
 - Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.
 - Envois publics de documents et photos : la limite de quatre transferts simultanés est conservée avec un ou deux processus API *(devops)*
 - Quatre dépendances montées pour corriger 25 alertes de sécurité, dont deux de sévérité haute sur le traitement des formulaires et sur les jetons de session
