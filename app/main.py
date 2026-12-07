@@ -38,6 +38,8 @@ from app.routers.enrollment_profile import router as enrollment_profile_router
 from app.routers.enrollments import router as enrollments_router
 from app.routers.fee_discounts import router as fee_discounts_router
 from app.routers.fees import router as fees_router
+from app.routers.funding_catalog import router as funding_catalog_router
+from app.routers.funding_policy import router as funding_policy_router
 from app.routers.grades import router as grades_router
 from app.routers.installments import router as installments_router
 from app.routers.leave import admin_router as leave_admin_router
@@ -59,6 +61,7 @@ from app.routers.retakes import missed_evaluations_router
 from app.routers.retakes import router as retakes_router
 from app.routers.schedule_events import router as schedule_events_router
 from app.routers.school_life_documents import router as school_life_documents_router
+from app.routers.search import router as search_router
 from app.routers.student_documents import router as student_documents_router
 from app.routers.student_portal import router as student_portal_router
 from app.routers.summons import router as summons_router
@@ -127,6 +130,7 @@ register_archive_filter()
 app.include_router(duplicates_router)
 app.include_router(teacher_documents_router)
 app.include_router(admin_router)
+app.include_router(search_router)
 app.include_router(admin_subject_teachers_router)
 app.include_router(archive_router)
 app.include_router(attachments_router)
@@ -157,6 +161,8 @@ app.include_router(notifications_router)
 app.include_router(payments_router)
 app.include_router(whats_new_router)
 app.include_router(payment_method_settings_router)
+app.include_router(funding_catalog_router)
+app.include_router(funding_policy_router)
 app.include_router(arrears_policy_router)
 app.include_router(promotions_router)
 app.include_router(public_verify_router)

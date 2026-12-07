@@ -326,6 +326,15 @@ class SchoolSettings(Base, TimestampMixin):
     # (cash, mobile_money, bank_transfer, cheque). NULL = tous acceptes, ce qui
     # preserve le comportement des etablissements deja en service.
     enabled_payment_methods: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    funding_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    funding_validation_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
+    funding_allow_self_validation: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     motto: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Seconde ligne de devise, imprimee en italique sous l'en-tete des actes
     # administratifs (« Soyons des citoyens responsables pour une ecole de
@@ -340,6 +349,10 @@ class SchoolSettings(Base, TimestampMixin):
     )
     day_end_hour: Mapped[int] = mapped_column(
         Integer, nullable=False, default=17, server_default="17"
+    )
+    # Spotlight remote pilot: explicit opt-in per tenant, never enabled by default.
+    spotlight_remote_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
     )
     # Notification settings (canaux + types)
     notify_by_email: Mapped[bool] = mapped_column(

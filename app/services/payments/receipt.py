@@ -12,9 +12,11 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
-from app.models.fee import Payment
+from app.core.exceptions import BusinessValidationError, NotFoundError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
+from app.models.fee import Payment, PaymentStatus
 from app.repositories import payment_repository as repo
+from app.repositories.family_receipt_repository import load_family_receipt
 from app.services import fee_entitlements as entitlements
 from app.services import fee_situation
 from app.services._school_settings_helper import (
@@ -127,17 +129,37 @@ async def _build_schedule(db: AsyncSession, enrollment_id: int | None) -> dict:
     }
 
 
-async def get_payment_receipt_pdf(db: AsyncSession, payment_id: int) -> bytes:
+async def get_payment_receipt_pdf(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> bytes:
     """Génère le reçu d'un versement : une A4, deux exemplaires à découper.
 
     Chaque moitié porte le versement du jour et la situation financière
     complète de l'élève, pour que la famille reparte avec un document qui se
     suffit à lui-même.
     """
-    payment = await repo.get_payment_with_allocations(db, payment_id)
+    if received_by is None:
+        payment = await repo.get_payment_with_allocations(db, payment_id)
+    else:
+        payment = await repo.get_payment_with_allocations(db, payment_id, received_by=received_by)
     if payment is None:
         raise NotFoundError("Payment", payment_id)
 
+    return await _render_receipt(db, payment)
+
+
+async def get_family_receipt_pdf(
+    db: AsyncSession, user_id: int, payment_id: int, *, parent: bool
+) -> bytes:
+    payment = await load_family_receipt(db, user_id, payment_id, parent=parent)
+    return await _render_receipt(db, payment, family=True)
+
+
+async def _render_receipt(db: AsyncSession, payment: Payment, *, family: bool = False) -> bytes:
+    if payment.method == INSTITUTIONAL_FUNDING and payment.status == PaymentStatus.PENDING.value:
+        raise BusinessValidationError(
+            "La prise en charge doit être validée avant émission du reçu."
+        )
     # Même résolution que la liste des versements : l'élève vivant d'abord,
     # l'identité figée ensuite. Un reçu réimprimé après la suppression d'une
     # fiche doit rester opposable, donc porter un nom.
@@ -167,12 +189,13 @@ async def get_payment_receipt_pdf(db: AsyncSession, payment_id: int) -> bytes:
         # `enum_value` : SQLAlchemy rend l'objet enum, dont le `str()` donne
         # « PaymentMethod.CASH ». Le PDF a besoin de la valeur brute.
         "method": enum_value(payment.method),
+        "funding_organization_name": getattr(payment, "funding_organization_name", None),
         "reference": payment.reference,
         "status": enum_value(payment.status),
         "cancelled_at": payment.cancelled_at,
         "cancelled_by_name": cancelled_by_name,
         "cancellation_reason": payment.cancellation_reason,
-        "notes": payment.notes,
+        "notes": None if family else payment.notes,
         "student_name": student_name or "",
         "class_name": getattr(klass, "name", "") or "",
         "academic_year_name": getattr(year, "name", "") or "",

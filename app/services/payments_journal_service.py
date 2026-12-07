@@ -34,6 +34,7 @@ from app.repositories.cash_session_repository import METHODS_ORDER
 from app.repositories.payment_filters import PaymentFilters
 from app.schemas.payment import CashierOption
 from app.services._school_settings_helper import load_school_settings_for_pdf
+from app.services.exports.payments_journal_csv import generate_payments_journal_csv
 from app.services.exports.payments_journal_xlsx import generate_payments_journal_xlsx
 from app.services.payments._cashier import cashier_label, cashier_name
 from app.services.payments._response import student_identity
@@ -78,7 +79,7 @@ def _fee_shares(payment: Payment) -> tuple[FeeShare, ...]:
     le trier autrement le rendrait indépendant de la logique de cascade, et
     deux versements identiques se liraient dans deux ordres différents.
     """
-    parts: dict[str, Decimal] = {}
+    parts: dict[tuple[int | None, str], Decimal] = {}
     for allocation in getattr(payment, "allocations", None) or []:
         ef = getattr(allocation, "enrollment_fee", None)
         fv = getattr(ef, "fee_variant", None) if ef is not None else None
@@ -87,9 +88,13 @@ def _fee_shares(payment: Payment) -> tuple[FeeShare, ...]:
         if not nom:
             continue
         montant = Decimal(str(getattr(allocation, "amount", 0) or 0))
-        parts[nom] = parts.get(nom, Decimal("0")) + montant
+        key = (getattr(cat, "id", None), nom)
+        parts[key] = parts.get(key, Decimal("0")) + montant
 
-    shares = [FeeShare(category_name=nom, amount=montant) for nom, montant in parts.items()]
+    shares = [
+        FeeShare(category_name=nom, amount=montant, category_id=identifier)
+        for (identifier, nom), montant in parts.items()
+    ]
 
     # Ce que le versement porte au-delà de ses imputations. L'invariant
     # comptable veut que ce reste soit nul, et il l'est ; mais un versement
@@ -106,8 +111,14 @@ def _fee_shares(payment: Payment) -> tuple[FeeShare, ...]:
 
 def _to_line(payment: Payment) -> JournalLine:
     nom, matricule, _photo, _supprime = student_identity(payment)
+    enrollment = getattr(payment, "enrollment", None)
     return JournalLine(
         id=payment.id,
+        student_id=getattr(enrollment, "student_id", None),
+        class_id=getattr(enrollment, "class_id", None),
+        class_name=getattr(getattr(enrollment, "class_", None), "name", None),
+        academic_year_id=getattr(enrollment, "academic_year_id", None),
+        academic_year_name=getattr(getattr(enrollment, "academic_year", None), "name", None),
         created_at=payment.created_at,
         student_name=nom or "—",
         student_matricule=matricule,
@@ -117,6 +128,16 @@ def _to_line(payment: Payment) -> JournalLine:
         amount=payment.amount,
         status=enum_value(payment.status) or "",
         cashier=cashier_label(getattr(payment, "received_by_user", None)),
+        funding_organization_id=(
+            getattr(payment, "funding_organization_id", None)
+            if payment.method == "institutional_funding"
+            else None
+        ),
+        funding_organization_name=(
+            getattr(payment, "funding_organization_name", None)
+            if payment.method == "institutional_funding"
+            else None
+        ),
     )
 
 
@@ -140,6 +161,25 @@ def _group(pairs: list[tuple[str, Decimal]], order: list[str] | None = None) -> 
         totals[key] = totals.get(key, Decimal("0")) + amount
     keys = order if order is not None else sorted(totals)
     return [GroupTotal(key=k, count=counts[k], total=totals[k]) for k in keys]
+
+
+def _funding_groups(lines: list[JournalLine]) -> list[GroupTotal]:
+    """Une identité stable par financeur, même si son nom a changé."""
+    labels: dict[int | None, str] = {}
+    totals: dict[int | None, Decimal] = {}
+    counts: dict[int | None, int] = {}
+    for line in sorted(lines, key=lambda row: (row.created_at, row.id)):
+        if line.method != "institutional_funding":
+            continue
+        key = line.funding_organization_id
+        name = line.funding_organization_name or "Financeur non renseigné"
+        labels[key] = f"{name} (n° {key})" if key is not None else name
+        totals[key] = totals.get(key, Decimal("0")) + line.amount
+        counts[key] = counts.get(key, 0) + 1
+    return [
+        GroupTotal(key=labels[key], count=counts[key], total=totals[key])
+        for key in sorted(totals, key=lambda item: (labels[item].casefold(), item or 0))
+    ]
 
 
 def build_journal(
@@ -173,6 +213,7 @@ def build_journal(
         lines=lines,
         by_method=par_moyen,
         by_cashier=par_caissier,
+        by_funding_organization=_funding_groups(encaisses),
         total_encaisse=total_encaisse,
         counts_by_status=counts_by_status,
         period_label=period_label,
@@ -206,7 +247,16 @@ async def load_journal(
     return build_journal(
         payments,
         period_label=describe_period(filters.date_from, filters.date_to),
-        filters_label=describe_filters(status=filters.status, method=filters.method),
+        filters_label=describe_filters(
+            status=filters.status,
+            method=filters.method,
+            funding_organization_id=filters.funding_organization_id,
+            class_id=filters.class_id,
+            student_id=filters.student_id,
+            enrollment_id=filters.enrollment_id,
+            fee_category_id=filters.fee_category_id,
+            academic_year_id=filters.academic_year_id,
+        ),
         scope_label=describe_scope(restricted=restricted, cashier_name=cashier_name(porteur)),
         school=school,
         total_found=total_found,
@@ -222,6 +272,12 @@ async def get_journal_pdf(db: AsyncSession, **kwargs: Any) -> bytes:
     """Journal des versements en PDF, au gabarit officiel de l'établissement."""
     journal = await load_journal(db, **kwargs)
     return generate_payments_journal_pdf(journal, journal.school)
+
+
+async def get_journal_csv(db: AsyncSession, **kwargs: Any) -> bytes:
+    """Export allocation-level amounts from exactly the same scoped journal."""
+    journal = await load_journal(db, **kwargs)
+    return generate_payments_journal_csv(journal)
 
 
 async def get_journal_xlsx(db: AsyncSession, **kwargs: Any) -> bytes:

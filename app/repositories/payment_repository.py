@@ -11,7 +11,7 @@ Architecture (refactor 2026-05-17) :
 
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -22,6 +22,7 @@ from app.models.fee import (
     FeeVariant,
     Payment,
     PaymentAllocation,
+    PaymentStatus,
 )
 from app.repositories.payment_filters import PaymentFilters, apply_payment_scope
 
@@ -71,19 +72,50 @@ def _payment_full_options():
 # ---------------------------------------------------------------------------
 
 
-async def get_payment_by_id(db: AsyncSession, payment_id: int) -> Payment | None:
+async def get_payment_by_id(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> Payment | None:
     """Retourne un paiement par ID avec toutes les relations consommées.
 
     Inclut maintenant `allocations` (avec category) + `enrollment.student.user`.
+
+    `populate_existing` : les services relisent ici ce qu'ils viennent d'ecrire,
+    et la session garde ses objets apres le commit. Sans lui, une reimputation
+    rendait l'ancienne repartition, ou une erreur 500, alors que l'argent avait
+    bien ete deplace.
     """
-    stmt = select(Payment).where(Payment.id == payment_id).options(*_payment_full_options())
+    stmt = (
+        select(Payment)
+        .where(Payment.id == payment_id)
+        .options(*_payment_full_options())
+        .execution_options(populate_existing=True)
+    )
+    if received_by is not None:
+        stmt = stmt.where(Payment.received_by == received_by)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
 
-async def get_payment_with_allocations(db: AsyncSession, payment_id: int) -> Payment | None:
+async def get_payment_in_scope(
+    db: AsyncSession, payment_id: int, *, allowed_ids: Select
+) -> Payment | None:
+    """Load receipt relations only after the caller's SQL ownership check."""
+    stmt = (
+        select(Payment)
+        .where(Payment.id == payment_id, Payment.id.in_(allowed_ids))
+        .options(*_payment_full_options())
+        .execution_options(populate_existing=True)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def get_payment_with_allocations(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> Payment | None:
     """Alias explicite — même chargement que `get_payment_by_id`."""
-    return await get_payment_by_id(db, payment_id)
+    if received_by is None:
+        return await get_payment_by_id(db, payment_id)
+    return await get_payment_by_id(db, payment_id, received_by=received_by)
 
 
 async def list_payments(
@@ -149,7 +181,12 @@ async def get_enrollment_fee_for_update(
     db: AsyncSession, enrollment_fee_id: int
 ) -> EnrollmentFee | None:
     """Retourne un EnrollmentFee avec verrou FOR UPDATE (race condition guard)."""
-    stmt = select(EnrollmentFee).where(EnrollmentFee.id == enrollment_fee_id).with_for_update()
+    stmt = (
+        select(EnrollmentFee)
+        .where(EnrollmentFee.id == enrollment_fee_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -188,7 +225,7 @@ async def get_enrollment_fees_ordered_by_priority(
         .order_by(FeeCategory.priority.asc(), EnrollmentFee.id.asc())
     )
     if lock:
-        stmt = stmt.with_for_update(of=EnrollmentFee)
+        stmt = stmt.with_for_update(of=EnrollmentFee).execution_options(populate_existing=True)
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -209,6 +246,17 @@ async def get_enrollment_fees_ordered_by_priority(
 # ---------------------------------------------------------------------------
 
 
+async def lock_payment_enrollment(db: AsyncSession, payment_id: int) -> None:
+    """Take the enrollment lock before any payment/fee lock in correction flows."""
+    enrollment_id = (
+        await db.execute(select(Payment.enrollment_id).where(Payment.id == payment_id))
+    ).scalar_one_or_none()
+    if enrollment_id is not None:
+        await db.execute(
+            select(Enrollment.id).where(Enrollment.id == enrollment_id).with_for_update()
+        )
+
+
 async def get_enrollment_for_update(db: AsyncSession, enrollment_id: int) -> Enrollment | None:
     """Verrouille l'inscription le temps du calcul de l'allocation."""
     from app.models.user import Student
@@ -220,6 +268,7 @@ async def get_enrollment_for_update(db: AsyncSession, enrollment_id: int) -> Enr
             selectinload(Enrollment.student).selectinload(Student.user),
         )
         .with_for_update(of=Enrollment)
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
@@ -302,3 +351,24 @@ async def get_allocations_for_payment(db: AsyncSession, payment_id: int) -> list
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def completed_amounts_for_locked_fees(
+    db: AsyncSession, fee_ids: list[int]
+) -> dict[int, Decimal]:
+    """Lecture courante MySQL des versements complétés, après verrou des frais."""
+    if not fee_ids:
+        return {}
+    stmt = (
+        select(PaymentAllocation.enrollment_fee_id, PaymentAllocation.amount)
+        .join(Payment, Payment.id == PaymentAllocation.payment_id)
+        .where(
+            PaymentAllocation.enrollment_fee_id.in_(fee_ids),
+            Payment.status == PaymentStatus.COMPLETED.value,
+        )
+        .with_for_update()
+    )
+    totals: dict[int, Decimal] = {}
+    for fee_id, amount in (await db.execute(stmt)).all():
+        totals[fee_id] = totals.get(fee_id, Decimal("0")) + amount
+    return totals

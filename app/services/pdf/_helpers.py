@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from app.core.log_safety import log_safe
 from app.core.uploads import UPLOAD_ROOT
 
 logger = logging.getLogger(__name__)
@@ -87,10 +88,10 @@ _MIME_BY_EXT = {
 def image_bytes(url_or_path: str | None) -> tuple[bytes, str] | None:
     """Resolve an image URL/path and return its `(content, mime)`.
 
-    Accepts:
-    - relative URLs like `/uploads/photos/abc.png` (resolved against `UPLOAD_ROOT`)
-    - absolute filesystem paths
-    Returns None if the file cannot be found or read.
+    Accepts uploaded images only: a URL like `/uploads/photos/abc.png`, or a
+    path, that lands inside `UPLOAD_ROOT` once resolved. The value comes from
+    settings an administrator can write, so anything else (`..`, `/etc/...`) is
+    refused. Returns None if refused, missing or unreadable.
 
     La résolution refait ce que fait le montage `/uploads` : même racine, même
     découpe du préfixe. Une image écrite par un téléversement est donc relue ici
@@ -104,24 +105,23 @@ def image_bytes(url_or_path: str | None) -> tuple[bytes, str] | None:
     if not url_or_path:
         return None
 
-    candidates: list[str] = []
-    if url_or_path.startswith("/uploads/"):
-        candidates.append(os.path.join(UPLOAD_ROOT, url_or_path[len("/uploads/") :]))
-    else:
-        candidates.append(url_or_path)
+    relative = url_or_path.removeprefix("/uploads/")
+    root = os.path.realpath(UPLOAD_ROOT)
+    path = os.path.realpath(os.path.join(root, relative))
+    if not path.startswith(root + os.sep):
+        logger.warning("Image outside the upload directory refused: %s", log_safe(url_or_path))
+        return None
 
-    for path in candidates:
-        try:
-            if not os.path.exists(path):
-                continue
-            with open(path, "rb") as f:
-                content = f.read()
-            ext = path.rsplit(".", 1)[-1].lower() if "." in path else "png"
-            return content, _MIME_BY_EXT.get(ext, "image/png")
-        except OSError as exc:
-            logger.warning("Could not embed image %s: %s", path, exc)
-            continue
-    return None
+    try:
+        if not os.path.exists(path):
+            return None
+        with open(path, "rb") as f:
+            content = f.read()
+    except OSError as exc:
+        logger.warning("Could not embed image %s: %s", log_safe(path), exc)
+        return None
+    ext = path.rsplit(".", 1)[-1].lower() if "." in path else "png"
+    return content, _MIME_BY_EXT.get(ext, "image/png")
 
 
 def image_to_datauri(url_or_path: str | None) -> str | None:

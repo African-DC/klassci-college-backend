@@ -14,15 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditAction, audit_log
-from app.core.exceptions import NotFoundError
+from app.core.dependencies import TokenData
+from app.core.exceptions import BusinessValidationError, NotFoundError, PermissionDeniedError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.models.fee import Payment, PaymentAllocation, PaymentStatus
 from app.repositories import payment_repository as repo
 from app.schemas.payment import PaymentResponse
-from app.services.payments._allocation import paid_for_fees, recompute_fee_status
-from app.services.payments._correction import ensure_cashier_may_correct, motif_valide
+from app.services import funding_policy
+from app.services.payments._allocation import recompute_fee_status
+from app.services.payments._correction import ensure_may_correct, motif_valide
 from app.services.payments._notification import dispatch_payment_notification
 from app.services.payments._response import payment_to_response
 from app.services.payments._state import VALID_TRANSITIONS, status_value
+from app.services.payments.pending_validation import lock_and_check_pending
 
 
 async def _load_payment_for_transition(db: AsyncSession, payment_id: int) -> Payment:
@@ -34,6 +38,7 @@ async def _load_payment_for_transition(db: AsyncSession, payment_id: int) -> Pay
             selectinload(Payment.allocations).selectinload(PaymentAllocation.enrollment_fee),
         )
         .with_for_update(of=Payment)
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(stmt)
     payment = result.scalar_one_or_none()
@@ -61,24 +66,37 @@ async def validate_payment(
     payment_id: int,
     *,
     validated_by: int,
+    funding_actor: TokenData | None = None,
+    reason: str | None = None,
 ) -> PaymentResponse:
     """Transition un paiement de pending à completed + recalcul fees impactés."""
     async with db.begin_nested():
+        # Same lock order as recording: enrollment before payment and fees.
+        # Two distinct pending payments for the same balance must not each
+        # hold a payment lock while waiting for the other's allocation.
+        await repo.lock_payment_enrollment(db, payment_id)
         payment = await _load_payment_for_transition(db, payment_id)
         current = payment.status
         _ensure_transition_allowed(current, "completed")
 
-        payment.status = PaymentStatus.COMPLETED.value
-        await db.flush()
+        institutional = payment.method == INSTITUTIONAL_FUNDING
+        if institutional:
+            if funding_actor is None or funding_actor.user_id != validated_by:
+                raise PermissionDeniedError("funding:validate")
+            policy = await funding_policy.get_settings(db, lock=True)
+            await funding_policy.ensure_checker(db, funding_actor, payment.received_by, policy)
+            if reason is None:
+                raise BusinessValidationError("Un motif de validation est obligatoire.")
+            payment.funding_validation_reason = motif_valide(reason)
+            payment.funding_validated_by = validated_by
+            payment.funding_validated_at = datetime.now(UTC).replace(tzinfo=None)
+        elif funding_actor is not None:
+            raise BusinessValidationError("Ce versement n'est pas une prise en charge.")
 
-        touches = []
-        for allocation in payment.allocations:
-            fee = await repo.get_enrollment_fee_for_update(db, allocation.enrollment_fee_id)
-            if fee is not None:
-                touches.append(fee)
-        verses = await paid_for_fees(db, touches)
-        for fee in touches:
-            recompute_fee_status(fee, verses.get(fee.id, Decimal("0")))
+        splits, paid_before = await lock_and_check_pending(db, payment)
+        payment.status = PaymentStatus.COMPLETED.value
+        for fee, amount in splits:
+            recompute_fee_status(fee, paid_before.get(fee.id, Decimal("0")) + amount)
         await db.flush()
 
         await audit_log(
@@ -88,7 +106,19 @@ async def validate_payment(
             user_id=validated_by,
             entity_id=payment.id,
             old_values={"status": status_value(current)},
-            new_values={"status": payment.status},
+            new_values={
+                "status": payment.status,
+                **(
+                    {
+                        "funding_decision": "validated",
+                        "funding_validation_reason": payment.funding_validation_reason,
+                        # Le créateur qui valide lui-même : seule la dérogation le permet.
+                        "funding_self_validation": payment.received_by == validated_by,
+                    }
+                    if institutional
+                    else {}
+                ),
+            },
         )
 
     await db.commit()
@@ -108,6 +138,8 @@ async def cancel_payment(
     reason: str,
     cancelled_by: int,
     may_cancel_any: bool,
+    funding_actor: TokenData | None = None,
+    actor: TokenData | None = None,
 ) -> PaymentResponse:
     """Contre-passe un versement : il reste, marqué annulé, avec sa raison.
 
@@ -146,12 +178,33 @@ async def cancel_payment(
     motif = motif_valide(reason)
 
     async with db.begin_nested():
+        await repo.lock_payment_enrollment(db, payment_id)
         payment = await _load_payment_for_transition(db, payment_id)
         current = payment.status
         _ensure_transition_allowed(current, "cancelled")
 
-        if not may_cancel_any:
-            await ensure_cashier_may_correct(db, payment, cancelled_by, geste="annulé")
+        if funding_actor is not None:
+            if (
+                payment.method != INSTITUTIONAL_FUNDING
+                or current != PaymentStatus.PENDING.value
+                or funding_actor.user_id != cancelled_by
+            ):
+                raise BusinessValidationError(
+                    "Seule une prise en charge en attente peut être rejetée."
+                )
+            policy = await funding_policy.get_settings(db, lock=True)
+            await funding_policy.ensure_checker(db, funding_actor, payment.received_by, policy)
+        elif payment.method == INSTITUTIONAL_FUNDING and current == PaymentStatus.PENDING.value:
+            raise PermissionDeniedError("funding:validate")
+        else:
+            await ensure_may_correct(
+                db,
+                payment,
+                actor_id=cancelled_by,
+                actor=actor,
+                geste="annulé",
+                may_any=may_cancel_any,
+            )
 
         # Snapshot des allocations pour l'audit avant la transition
         allocations_snapshot = [
@@ -167,11 +220,11 @@ async def cancel_payment(
         await db.flush()
 
         touches = []
-        for fee_id in affected_fee_ids:
+        for fee_id in sorted(set(affected_fee_ids)):
             fee = await repo.get_enrollment_fee_for_update(db, fee_id)
             if fee is not None:
                 touches.append(fee)
-        verses = await paid_for_fees(db, touches)
+        verses = await repo.completed_amounts_for_locked_fees(db, [fee.id for fee in touches])
         for fee in touches:
             recompute_fee_status(fee, verses.get(fee.id, Decimal("0")))
         await db.flush()
@@ -188,6 +241,12 @@ async def cancel_payment(
                 "cancellation_reason": motif,
                 "cancelled_allocations": allocations_snapshot,
                 "recomputed_fee_ids": affected_fee_ids,
+                # Un refus du contrôleur est un rejet, distinct d'une annulation.
+                **(
+                    {"funding_decision": ("rejected" if funding_actor is not None else "cancelled")}
+                    if payment.method == INSTITUTIONAL_FUNDING
+                    else {}
+                ),
             },
         )
 

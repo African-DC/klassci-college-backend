@@ -76,6 +76,15 @@ ALL_PERMISSIONS: list[dict[str, str]] = [
     # renseignements. Semée par la migration 0084 aux mêmes rôles que
     # `performance:read` (direction).
     {"slug": "scholarships:manage", "name": "Grant or remove a scholarship"},
+    {"slug": "funding:policy:read", "name": "Read funding validation policy"},
+    {"slug": "funding:policy:update", "name": "Configure funding validation policy"},
+    {"slug": "funding:validate", "name": "Validate institutional payments"},
+    {"slug": "funding:validate:self", "name": "Authorize own institutional payment"},
+    {"slug": "payments:method:institutional_funding", "name": "Record institutional payments"},
+    {"slug": "funding:read", "name": "View funding catalogue"},
+    {"slug": "funding:create", "name": "Create funding catalogue entries"},
+    {"slug": "funding:update", "name": "Edit funding catalogue entries"},
+    {"slug": "funding:archive", "name": "Archive or reactivate funding catalogue entries"},
     {"slug": "discounts:read", "name": "View individual fee discounts"},
     {"slug": "discounts:manage", "name": "Grant or cancel individual fee discounts"},
     {"slug": "grades:read", "name": "View grades"},
@@ -186,6 +195,7 @@ ALL_PERMISSIONS: list[dict[str, str]] = [
     # Super Admin (9)
     {"slug": "super-admin:tenants:create", "name": "Provision new tenants"},
     {"slug": "super-admin:tenants:read", "name": "View tenants list and per-tenant stats"},
+    {"slug": "super-admin:tenants:spotlight:write", "name": "Manage tenant Spotlight pilot"},
     {"slug": "super-admin:tenants:status:write", "name": "Suspend / restore / archive a tenant"},
     {"slug": "super-admin:diagnose:read", "name": "Run platform and per-tenant diagnostics"},
     {"slug": "super-admin:logs:read", "name": "Read system logs (with redaction)"},
@@ -262,13 +272,19 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
     "admin": {
         "description": "Administrateur — accès complet du tenant",
         "permissions": [
-            p["slug"] for p in ALL_PERMISSIONS if not p["slug"].startswith("super-admin:")
+            p["slug"]
+            for p in ALL_PERMISSIONS
+            if not p["slug"].startswith("super-admin:")
+            and p["slug"] not in {"funding:validate:self", "payments:method:institutional_funding"}
         ],
     },
     "director": {
         "description": "Directeur d'établissement",
         "permissions": [
-            p["slug"] for p in ALL_PERMISSIONS if not p["slug"].startswith("super-admin:")
+            p["slug"]
+            for p in ALL_PERMISSIONS
+            if not p["slug"].startswith("super-admin:")
+            and p["slug"] not in {"funding:validate:self", "payments:method:institutional_funding"}
         ],
     },
     "teacher": {

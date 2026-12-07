@@ -9,6 +9,11 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements *(comptable, direction)* (#584)
+- Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, nom historique du financeur sur l’état individuel des frais PDF, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
+- Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs *(direction, administration)*
+- Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes *(direction, administration)*
+- Spotlight : recherchez vos dossiers autorisés et consultez les inscriptions, absences, évaluations en attente et lignes de frais impayées *(administration)*
 - La direction et la comptabilité consultent les échéanciers de toute l'école par classe, avec retards exigibles et exports Excel ou PDF *(administration, direction)*
 - Emploi du temps : récréations, pauses et séances spéciales récurrentes, indépendantes des matières, configurables par établissement ou classe, avec contraintes de conflit et affichage dédié *(administration)* (#547)
 - Paramètres : horaires de l'emploi du temps configurables par établissement avec validation des plages, contrôle des permissions et audit des modifications *(direction, administration)*
@@ -17,6 +22,10 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Emploi du temps : chaque classe choisit, pour chaque matière, son enseignant parmi ceux retenus pour le niveau ; la génération, les créneaux, les bulletins et la fiche enseignant l'utilisent ; les heures de la fiche enseignant se comptent classe par classe *(admin, direction des études)*
 
 ### Fixed
+- Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut *(comptable, direction, administration)* (#584)
+- Réimputation d'un versement : l'écran affiche aussitôt la nouvelle répartition, et n'annonce plus une erreur alors que le déplacement a été enregistré *(caissier, comptable)* (#584)
+- Caisse : une prise en charge en attente de validation n'entre plus dans le total encaissé de la journée *(caissier, comptable)* (#584)
+- Bandeau des versements filtré sur une catégorie de frais : il n'additionne plus que la part encaissée sur cette catégorie *(comptable, direction)* (#584)
 - Inscriptions : les pastilles Affectation comptent et filtrent toutes les inscriptions de la sélection, pas seulement celles déjà affichées *(administration, direction)*
 - Inscriptions : les compteurs du bandeau portent sur l'année choisie, l'année en cours par défaut, et non plus sur toutes les années confondues *(administration, direction)*
 - Tâches en arrière-plan (notifications, tâches planifiées) de nouveau démarrées après la dernière mise à jour *(devops)*
@@ -235,11 +244,19 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Les frais d'inscription, dus en totalité le jour de l'inscription, étaient étalés sur les tranches de scolarité : l'échéancier réclamait 43 750 F fin novembre là où l'école attend 37 000 F à la rentrée puis 30 800 F. Une famille pouvait ainsi se voir retenir un certificat sur un calendrier que l'école n'avait jamais annoncé *(comptable, parent, secrétariat)*
 - Un montant ferme ne réclame jamais plus qu'un élève ne doit : un affecté subventionné ne se voit plus présenter l'échéancier d'un non affecté *(comptable)*
 ### Security
+- Console SQL : aperçu libre réservé à la plateforme ; seuls des diagnostics prédéfinis en lecture seule peuvent être activés *(super-admin, devops)*
+- Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.
+- Envois publics de documents et photos : la limite de quatre transferts simultanés est conservée avec un ou deux processus API *(devops)*
 - Quatre dépendances montées pour corriger 25 alertes de sécurité, dont deux de sévérité haute sur le traitement des formulaires et sur les jetons de session
 - La copie de sauvegarde vers la seconde machine vérifie désormais strictement l'identité de l'hôte, et ne peut plus supprimer la copie distante en cas de coupure réseau *(devops)*
 - La console SQL ne peut plus être ralentie à volonté par une requête hostile : l'analyse des commentaires est désormais linéaire *(super-admin)*
 - Supprimer définitivement une fiche coupe désormais l'accès au logiciel : le compte de connexion est désactivé et ses jetons révoqués dans le même geste. Une comptable renvoyée dont on supprime la fiche le lundi ne se reconnecte plus le mardi avec son mot de passe, ni depuis une session restée ouverte *(admin, directeur)*
 - Le journal d'audit et le courriel de traçabilité disent maintenant ce qu'est devenu le compte : « fiche supprimée, accès révoqué » n'est pas la même information que « fiche supprimée » *(admin, directeur)*
+- Une saisie contenant un saut de ligne ne peut plus fabriquer de fausses entrées dans les journaux du serveur : chaque événement reste sur une seule ligne *(devops)*
+- Génération des PDF officiels durcie : le moteur ne traite plus les images au format EPS *(devops)*
+- Les documents officiels n'utilisent que les images téléversées dans l'application, jamais un autre fichier du serveur *(devops)*
+- Le serveur refuse désormais toute clé de signature des jetons qui ressemble à une clé publique *(devops)*
+- Dépendances mises à jour pour corriger des failles connues, sans changement visible pour les utilisateurs *(devops)*
 
 ### Changed
 - Le registre des convocations et celui des billets d'annulation de zéro se consultent par pages : ils s'empilent d'une année sur l'autre et chargeaient jusqu'ici tout leur historique pour n'en montrer que le haut *(éducateur, secrétariat)*

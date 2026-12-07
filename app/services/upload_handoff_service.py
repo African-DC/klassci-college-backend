@@ -66,6 +66,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.dependencies import TokenData
 from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.core.log_safety import log_safe
 from app.services.qr_svg import qr_svg
 
 logger = logging.getLogger(__name__)
@@ -221,7 +222,7 @@ def base_publique(origine: str | None) -> str:
                 return f"{adresse.scheme}://{adresse.netloc}"
             logger.warning(
                 "Reprise par code QR — origine refusee par l'allowlist : %s",
-                adresse.hostname,
+                log_safe(adresse.hostname),
             )
     return settings.PUBLIC_BASE_URL.strip()
 
@@ -286,7 +287,7 @@ def public_base_warnings(base: str) -> list[str]:
         )
 
     for alerte in alertes:
-        logger.warning("Reprise par code QR — %s", alerte)
+        logger.warning("Reprise par code QR — %s", log_safe(alerte))
     return alertes
 
 

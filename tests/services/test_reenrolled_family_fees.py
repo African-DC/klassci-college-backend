@@ -323,3 +323,37 @@ async def test_no_future_year_counts_as_arrears(factory) -> None:
         ("2027-2028", Decimal("10000")),
     ]
     assert fees.fees_arrears_other_years == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_family_funding_history_keeps_pending_out_of_paid_amount(factory) -> None:
+    async with factory() as db:
+        for pid, status, amount in (
+            (20, "completed", "10000"),
+            (21, "pending", "20000"),
+            (22, "cancelled", "30000"),
+        ):
+            db.add(
+                Payment(
+                    id=pid,
+                    enrollment_id=1,
+                    amount=Decimal(amount),
+                    method="institutional_funding",
+                    status=status,
+                    funding_organization_name="Mairie historique",
+                )
+            )
+            db.add(PaymentAllocation(payment_id=pid, enrollment_fee_id=1, amount=Decimal(amount)))
+        await db.commit()
+    async with factory() as db:
+        student = await student_portal_service.get_fees(db, STUDENT_USER)
+        parent = await parent_portal_service.get_child_fees(db, PARENT_USER, REENROLLED)
+        for response in (student, parent):
+            assert response.total_paid == Decimal("152000")
+            assert response.fees[0].paid_amount == Decimal("152000")
+            institutional = [
+                p for p in response.fees[0].payments if p.method == "institutional_funding"
+            ]
+            assert {p.status for p in institutional} == {"completed", "pending", "cancelled"}
+            assert all(p.funding_organization_name == "Mairie historique" for p in institutional)
+        assert student.balance == Decimal("33000")

@@ -16,9 +16,12 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.schema import CreateSchema
 
 from app.core.config import settings
 from app.core.database import management_database_url, tenant_database_url
+from app.core.log_safety import log_safe
 from app.core.security import hash_password
 from app.core.slug import validate_new_tenant_slug, validate_tenant_slug
 from app.models.user import UserRoleEnum
@@ -29,27 +32,35 @@ from app.services.tenants.permissions import ALL_PERMISSIONS, ROLE_DEFINITIONS
 logger = logging.getLogger(__name__)
 
 
+class CreateTenantSchema(CreateSchema):
+    """MySQL DDL with a validated schema identifier and fixed encoding."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(validate_tenant_slug(name), if_not_exists=True)
+
+
+@compiles(CreateTenantSchema, "mysql")
+def _compile_tenant_schema(element, compiler, **kw) -> str:
+    # SQLAlchemy's DDL compiler quotes the identifier; the suffix is constant.
+    return (
+        compiler.visit_create_schema(element, **kw)
+        + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+    )
+
+
 async def create_tenant_database(tenant_slug: str) -> None:
     """Step 1: create the MySQL database for the tenant (idempotent).
 
-    Re-validates the slug at the boundary even though callers (provision_tenant
-    and the BE-7 operations layer) are expected to have already done so. The
-    slug ends up in raw SQL via f-string because MySQL ``CREATE DATABASE``
-    does not accept parameter binding for the database name — defense in
-    depth via strict regex is the only available control.
+    Validate before opening a connection. MySQL identifiers cannot be bound
+    as values; use SQLAlchemy's structured schema DDL and identifier quoting.
     """
     validate_tenant_slug(tenant_slug)
     async with short_lived_engine(
         management_database_url(), isolation_level="AUTOCOMMIT"
     ) as engine:
         async with engine.begin() as conn:
-            await conn.execute(
-                text(
-                    f"CREATE DATABASE IF NOT EXISTS `{tenant_slug}` "
-                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-                )
-            )
-            logger.info("Database '%s' created", tenant_slug)
+            await conn.execute(CreateTenantSchema(tenant_slug))
+            logger.info("Database '%s' created", log_safe(tenant_slug))
 
 
 async def run_migrations(tenant_slug: str) -> None:
@@ -83,7 +94,7 @@ async def run_migrations(tenant_slug: str) -> None:
         ) from depassement
     if result.returncode != 0:
         raise RuntimeError(f"Alembic migration failed for tenant '{tenant_slug}': {result.stderr}")
-    logger.info("Migrations applied for tenant '%s'", tenant_slug)
+    logger.info("Migrations applied for tenant '%s'", log_safe(tenant_slug))
 
 
 async def _seed_permissions_and_roles(db: AsyncSession) -> None:
@@ -229,7 +240,7 @@ async def seed_tenant_data(
                     school_email=school_email,
                     ministry_code=ministry_code,
                 )
-            logger.info("Seed data inserted for tenant '%s'", tenant_slug)
+            logger.info("Seed data inserted for tenant '%s'", log_safe(tenant_slug))
             return {"admin_user_id": admin_user_id, "admin_email": admin_email}
 
 
@@ -249,7 +260,7 @@ async def provision_tenant(
     """Full provisioning workflow: create DB → migrate → seed → welcome email."""
     validate_new_tenant_slug(tenant_slug)
 
-    logger.info("=== Provisioning tenant '%s' ===", tenant_slug)
+    logger.info("=== Provisioning tenant '%s' ===", log_safe(tenant_slug))
 
     await create_tenant_database(tenant_slug)
     await run_migrations(tenant_slug)
@@ -278,9 +289,11 @@ async def provision_tenant(
             temp_password=admin_password,
         )
         if not email_sent:
-            logger.warning("Welcome email not sent to %s — vérifier config SMTP", admin_email)
+            logger.warning(
+                "Welcome email not sent to %s — vérifier config SMTP", log_safe(admin_email)
+            )
 
-    logger.info("=== Tenant '%s' provisioned successfully ===", tenant_slug)
+    logger.info("=== Tenant '%s' provisioned successfully ===", log_safe(tenant_slug))
     return {
         "tenant_slug": tenant_slug,
         "database": tenant_slug,

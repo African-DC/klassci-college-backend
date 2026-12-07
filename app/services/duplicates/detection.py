@@ -43,6 +43,7 @@ from sqlalchemy import ColumnElement, Select, and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.log_safety import log_safe
 from app.core.names import compact
 from app.models.academic import Class
 from app.models.enrollment import Enrollment, EnrollmentStatus
@@ -357,10 +358,10 @@ async def find_duplicates(
         # Le vrai doublon peut être au-dela : le dire, plutot que de laisser
         # croire qu'on a tout regardé.
         logger.warning(
-            "doublons: %s candidats atteints, comparaison tronquee (nom=%r prenom=%r)",
+            "doublons: %s candidats atteints, comparaison tronquee (nom=%s prenom=%s)",
             CANDIDATE_CAP,
-            last_name,
-            first_name,
+            log_safe(repr(last_name)),
+            log_safe(repr(first_name)),
         )
 
     trouves = _rank_matches(lignes, typed, enrollment_number, exclude_student_id)

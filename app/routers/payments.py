@@ -1,6 +1,7 @@
 """Router paiements — CRUD /payments + bordereau journalier."""
 
 from datetime import date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
@@ -14,13 +15,19 @@ from app.core.dependencies import (
     has_permission,
     require_permission,
 )
-from app.core.payment_methods import method_label
+from app.core.payment_methods import INSTITUTIONAL_FUNDING, method_label
+from app.repositories import funding_repository, payment_journal_repository
 from app.repositories.payment_filters import PaymentFilters
 from app.routers._pdf_helpers import binary_response, pdf_response
+from app.schemas.funding import FundingOption, FundingOptionPage
+from app.schemas.funding_summary import FundingSummaryResponse
 from app.schemas.payment import (
     CashierOption,
     CategoryLedgerResponse,
     FeeCategoryOverviewResponse,
+    FundingDecision,
+    JournalDimensionOption,
+    JournalDimensionPage,
     PaymentCancel,
     PaymentCreate,
     PaymentListResponse,
@@ -38,6 +45,7 @@ from app.services import (
     payments_journal_service,
 )
 from app.services.payments import methods as payment_methods
+from app.services.payments.funding_summary import funding_summary as summarize_funding
 from app.services.payments.scope import cashier_scope
 
 _XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -49,6 +57,10 @@ router = APIRouter(prefix="/payments", tags=["payments"])
 async def list_payments(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
     enrollment_fee_id: int | None = Query(None),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
@@ -84,6 +96,10 @@ async def list_payments(
         filters=PaymentFilters(
             status=status_filter,
             method=method,
+            funding_organization_id=funding_organization_id,
+            class_id=class_id,
+            student_id=student_id,
+            enrollment_id=enrollment_id,
             enrollment_fee_id=enrollment_fee_id,
             date_from=date_from,
             date_to=date_to,
@@ -144,6 +160,10 @@ async def get_payments_summary(
     linked_year_only: bool = Query(False),
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
     search: str | None = Query(None),
@@ -186,6 +206,10 @@ async def get_payments_summary(
         filters=PaymentFilters(
             status=status_filter,
             method=method,
+            funding_organization_id=funding_organization_id,
+            class_id=class_id,
+            student_id=student_id,
+            enrollment_id=enrollment_id,
             date_from=date_from,
             date_to=date_to,
             search=search,
@@ -197,6 +221,63 @@ async def get_payments_summary(
             requested_received_by=received_by,
             can_read_all=can_read_all,
             current_user_id=current_user.user_id,
+        ),
+    )
+
+
+@router.get("/funding-summary", response_model=FundingSummaryResponse)
+async def get_funding_summary(
+    status_filter: str | None = Query(None, alias="status"),
+    method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
+    enrollment_fee_id: int | None = Query(None),
+    date_from: datetime | None = Query(None),
+    date_to: datetime | None = Query(None),
+    received_by: int | None = Query(
+        None, description="N'afficher que la caisse de cet encaisseur."
+    ),
+    search: str | None = Query(
+        None, description="Nom ou matricule de l'eleve, ou reference du versement."
+    ),
+    fee_category_id: int | None = Query(
+        None, description="Ne compter que la part imputee sur cette categorie."
+    ),
+    academic_year_id: int | None = Query(None, gt=0),
+    linked_year_only: bool = Query(False),
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
+    _: None = require_permission("payments:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FundingSummaryResponse:
+    """Bilan des prises en charge par financeur, mêmes filtres et même cloisonnement que la liste.
+
+    Déclaré avant `/{payment_id}` : sans cela, « funding-summary » serait lu
+    comme un identifiant de versement.
+    """
+    return await summarize_funding(
+        db,
+        filters=PaymentFilters(
+            status=status_filter,
+            method=method,
+            funding_organization_id=funding_organization_id,
+            class_id=class_id,
+            student_id=student_id,
+            enrollment_id=enrollment_id,
+            enrollment_fee_id=enrollment_fee_id,
+            date_from=date_from,
+            date_to=date_to,
+            search=search,
+            fee_category_id=fee_category_id,
+            academic_year_id=academic_year_id,
+            linked_year_only=linked_year_only,
+            received_by=cashier_scope(
+                requested_received_by=received_by,
+                can_read_all=can_read_all,
+                current_user_id=current_user.user_id,
+            ),
         ),
     )
 
@@ -228,6 +309,10 @@ async def list_cashiers(
 async def export_payments(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
     search: str | None = Query(None),
@@ -235,7 +320,7 @@ async def export_payments(
     received_by: int | None = Query(None),
     academic_year_id: int | None = Query(None),
     linked_year_only: bool = Query(False),
-    export_format: str = Query("pdf", alias="format", pattern="^(pdf|xlsx)$"),
+    export_format: str = Query("pdf", alias="format", pattern="^(pdf|xlsx|csv)$"),
     current_user: TokenData = Depends(get_current_user),
     can_read_all: bool = has_permission("payments:read:all"),
     _: None = require_permission("payments:read"),
@@ -251,6 +336,10 @@ async def export_payments(
     filters = PaymentFilters(
         status=status_filter,
         method=method,
+        funding_organization_id=funding_organization_id,
+        class_id=class_id,
+        student_id=student_id,
+        enrollment_id=enrollment_id,
         date_from=date_from,
         date_to=date_to,
         search=search,
@@ -264,6 +353,16 @@ async def export_payments(
         ),
     )
     jour = date.today().isoformat()
+    if export_format == "csv":
+        return await binary_response(
+            lambda: payments_journal_service.get_journal_csv(
+                db, filters=filters, restricted=not can_read_all
+            ),
+            filename=f"journal-imputations-{jour}.csv",
+            media_type="text/csv; charset=utf-8",
+            error_context="journal des imputations (CSV)",
+            disposition="attachment",
+        )
     if export_format == "xlsx":
         return await binary_response(
             lambda: payments_journal_service.get_journal_xlsx(
@@ -555,15 +654,142 @@ async def get_student_payments(
 @router.get("/{payment_id}/receipt")
 async def get_payment_receipt(
     payment_id: int,
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
     _read: None = audit_read("payment", param="payment_id"),
     _: None = require_permission("payments:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
     """Genere et retourne le recu de paiement en PDF."""
-    return await pdf_response(
-        lambda: payment_service.get_payment_receipt_pdf(db, payment_id),
+    received_by = cashier_scope(
+        requested_received_by=None,
+        can_read_all=can_read_all,
+        current_user_id=current_user.user_id,
+    )
+    response = await pdf_response(
+        lambda: payment_service.get_payment_receipt_pdf(db, payment_id, received_by=received_by),
         filename=f"recu_{payment_id}.pdf",
         error_context=f"reçu paiement {payment_id}",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@router.get("/journal-dimensions/{kind}", response_model=JournalDimensionPage)
+async def list_journal_dimensions(
+    kind: Literal["classes", "students"],
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1),
+    size: int = Query(25, ge=1, le=100),
+    academic_year_id: int | None = Query(None, gt=0),
+    linked_year_only: bool = Query(False),
+    class_id: int | None = Query(None, gt=0),
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
+    _: None = require_permission("payments:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> JournalDimensionPage:
+    rows, total = await payment_journal_repository.list_journal_dimensions(
+        db,
+        kind=kind,
+        q=q.strip(),
+        page=page,
+        size=size,
+        filters=PaymentFilters(
+            academic_year_id=academic_year_id,
+            linked_year_only=linked_year_only,
+            class_id=class_id if kind == "students" else None,
+            received_by=cashier_scope(
+                requested_received_by=None,
+                can_read_all=can_read_all,
+                current_user_id=current_user.user_id,
+            ),
+        ),
+    )
+    return JournalDimensionPage(
+        items=[JournalDimensionOption(id=row[0], name=row[1], detail=row[2]) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
+
+
+@router.get("/journal-funding-organizations", response_model=FundingOptionPage)
+async def list_journal_funding_organizations(
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1),
+    size: int = Query(25, ge=1, le=100),
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
+    _: None = require_permission("payments:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FundingOptionPage:
+    rows, total = await funding_repository.list_journal_organizations(
+        db,
+        q=q.strip(),
+        page=page,
+        size=size,
+        received_by=cashier_scope(
+            requested_received_by=None,
+            can_read_all=can_read_all,
+            current_user_id=current_user.user_id,
+        ),
+    )
+    return FundingOptionPage(
+        items=[FundingOption(id=row[0], name=row[1], category_name=row[2]) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
+
+
+@router.get("/funding-organizations", response_model=FundingOptionPage)
+async def list_available_funding_organizations(
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1),
+    size: int = Query(25, ge=1, le=100),
+    actor: TokenData = Depends(get_current_user),
+    _: None = require_permission("payments:create"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FundingOptionPage:
+    await payment_methods.ensure_method_allowed(db, actor, INSTITUTIONAL_FUNDING)
+    rows, total = await funding_repository.list_available(db, q=q, page=page, size=size)
+    return FundingOptionPage(
+        items=[FundingOption(id=row[0], name=row[1], category_name=row[2]) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
+
+
+@router.post("/{payment_id}/funding-validate", response_model=PaymentResponse)
+async def validate_funding_payment(
+    payment_id: int,
+    data: FundingDecision,
+    actor: TokenData = Depends(get_current_user),
+    _: None = require_permission("funding:validate"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> PaymentResponse:
+    return await payment_service.validate_payment(
+        db, payment_id, validated_by=actor.user_id, funding_actor=actor, reason=data.reason
+    )
+
+
+@router.post("/{payment_id}/funding-reject", response_model=PaymentResponse)
+async def reject_funding_payment(
+    payment_id: int,
+    data: FundingDecision,
+    actor: TokenData = Depends(get_current_user),
+    _: None = require_permission("funding:validate"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> PaymentResponse:
+    return await payment_service.cancel_payment(
+        db,
+        payment_id,
+        reason=data.reason,
+        cancelled_by=actor.user_id,
+        may_cancel_any=False,
+        funding_actor=actor,
     )
 
 
@@ -598,6 +824,7 @@ async def cancel_payment(
         reason=data.reason,
         cancelled_by=current_user.user_id,
         may_cancel_any=may_cancel_any,
+        actor=current_user,
     )
 
 
@@ -631,15 +858,25 @@ async def reallocate_payment(
         reason=data.reason,
         reallocated_by=current_user.user_id,
         may_reallocate_any=may_reallocate_any,
+        actor=current_user,
     )
 
 
 @router.get("/{payment_id}", response_model=PaymentResponse)
 async def get_payment(
     payment_id: int,
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
     _read: None = audit_read("payment", param="payment_id"),
     _: None = require_permission("payments:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> PaymentResponse:
     """Retourne un paiement par ID."""
-    return await payment_service.get_payment(db, payment_id)
+    received_by = cashier_scope(
+        requested_received_by=None,
+        can_read_all=can_read_all,
+        current_user_id=current_user.user_id,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return await payment_service.get_payment(db, payment_id, received_by=received_by)

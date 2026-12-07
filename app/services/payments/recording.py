@@ -19,8 +19,9 @@ from app.core.audit import AuditAction, audit_log
 from app.core.audit_values import ref, subject_of
 from app.core.dependencies import TokenData
 from app.core.exceptions import BusinessValidationError, NotFoundError
-from app.core.payment_methods import DRAWER_METHODS
-from app.models.enrollment import EnrollmentStatus
+from app.core.log_safety import log_safe
+from app.core.payment_methods import DRAWER_METHODS, INSTITUTIONAL_FUNDING
+from app.models.enrollment import EnrollmentStatus, is_closed
 from app.models.fee import (
     EnrollmentFee,
     PaymentStatus,
@@ -28,10 +29,9 @@ from app.models.fee import (
 )
 from app.repositories import payment_repository as repo
 from app.schemas.payment import EnrollmentPaymentCreate, PaymentCreate, PaymentResponse
-from app.services import cash_session_service, enrollment_notifications, fees_paid
+from app.services import cash_session_service, enrollment_notifications
 from app.services.payments import methods as payment_methods
 from app.services.payments._allocation import (
-    paid_for_fees,
     plannable_fees,
     recompute_fee_status,
     resolve_allocation,
@@ -41,6 +41,7 @@ from app.services.payments._replay import avec_reste, versement_deja_ecrit
 from app.services.payments._response import payment_to_response
 from app.services.payments._state import logger
 from app.services.payments.allocation_invariant import verifier as verifier_invariant
+from app.services.payments.institutional import load_context
 from app.services.payments.remaining import remaining_cash
 
 
@@ -134,16 +135,20 @@ async def record_enrollment_payment(
 
     `differer` fait partir le message aux parents après la réponse.
     """
-    rejoue = await versement_deja_ecrit(db, enrollment_id, data)
+    institutional = data.method == INSTITUTIONAL_FUNDING
+    if institutional:
+        await _guard_method_and_drawer(db, actor, data.method, when=datetime.now())
+    rejoue = await versement_deja_ecrit(db, enrollment_id, data, actor_id=actor.user_id)
     if rejoue is not None:
         return rejoue
-    await _guard_method_and_drawer(db, actor, data.method, when=datetime.now())
+    if not institutional:
+        await _guard_method_and_drawer(db, actor, data.method, when=datetime.now())
 
     try:
         ecrit = await _ecrire_versement(db, enrollment_id, data, actor)
     except IntegrityError:
         await db.rollback()
-        rejoue = await versement_deja_ecrit(db, enrollment_id, data)
+        rejoue = await versement_deja_ecrit(db, enrollment_id, data, actor_id=actor.user_id)
         if rejoue is None:
             raise
         return rejoue
@@ -152,6 +157,8 @@ async def record_enrollment_payment(
     if refreshed is None:
         raise NotFoundError("Payment", ecrit.payment_id)
     reste = await remaining_cash(db, enrollment_id)
+    if refreshed.status == PaymentStatus.PENDING.value:
+        return avec_reste(payment_to_response(refreshed), reste)
 
     await dispatch_payment_notification(
         db, refreshed, kind="received", differer=differer, tenant_id=tenant_id
@@ -192,19 +199,22 @@ async def _ecrire_versement(
     """Écrit le versement et ses imputations, en une transaction, puis commit."""
     received_by = actor.user_id
     async with db.begin_nested():
+        funding = None
+        if data.method == INSTITUTIONAL_FUNDING:
+            funding = await load_context(db, enrollment_id, actor.user_id, data)
         enrollment = await repo.get_enrollment_for_update(db, enrollment_id)
         if enrollment is None:
             raise NotFoundError("Enrollment", enrollment_id)
+        if funding is not None and is_closed(enrollment.status):
+            raise BusinessValidationError("Cette inscription est clôturée.")
 
         # Tous les frais, pas seulement ceux qui restent dus : c'est ce qui
         # permet de distinguer un frais deja solde d'un frais qui n'appartient
         # pas a cette inscription, sans payer une requete de plus pour le dire.
         #
-        # `lock=True` tient ces lignes jusqu'au commit. Sans lui, l'annulation
-        # d'un versement anterieur, qui verrouille les frais mais pas
-        # l'inscription (`lifecycle.py`), recalculerait le reste du de ces
-        # memes lignes pendant qu'on les lit : les deux transactions
-        # decideraient sur un etat perime et ecriraient chacune le sien.
+        # `lock=True` tient ces lignes jusqu'au commit. Les corrections
+        # et validations verrouillent aussi l'inscription avant les frais.
+        # Une lecture verrouillante voit les derniers commits MySQL.
         tous_les_frais = await repo.get_enrollment_fees_ordered_by_priority(
             db, enrollment_id, lock=True
         )
@@ -212,7 +222,9 @@ async def _ecrire_versement(
         # Une requete groupee pour toute l'inscription, pas une par frais :
         # encaisser sur une inscription a six frais coutait six allers-retours
         # sequentiels a la base, le tiroir ouvert et la famille au guichet.
-        deja_verse = await fees_paid.paid_by_enrollment(db, enrollment_id)
+        deja_verse = await repo.completed_amounts_for_locked_fees(
+            db, [fee.id for fee in tous_les_frais]
+        )
         fees_with_paid: list[tuple[EnrollmentFee, Decimal]] = [
             (fee, deja_verse.get(fee.id, Decimal("0"))) for fee in tous_les_frais
         ]
@@ -262,18 +274,24 @@ async def _ecrire_versement(
         # versement qu'une fois l'argent reçu ou le transfert confirmé sur son
         # téléphone. Un état « en attente » pour le virement et le chèque
         # relèverait d'un rapprochement bancaire, qui n'existe pas encore.
+        pending = funding is not None and funding.validation_required
         payment = await repo.create_payment(
             db,
             enrollment_id=enrollment_id,
             enrollment_fee_id=None,  # NEW flow — pas de cible granulaire
             amount=data.amount,
             method=data.method,
-            status=PaymentStatus.COMPLETED.value,
+            status=PaymentStatus.PENDING.value if pending else PaymentStatus.COMPLETED.value,
             reference=data.reference,
             received_by=received_by,
             notes=data.notes,
             idempotency_key=data.idempotency_key,
         )
+        if funding is not None:
+            payment.funding_organization_id = funding.organization_id
+            payment.funding_organization_name = funding.organization_name
+            payment.funding_category_name = funding.category_name
+            payment.funding_request_hash = funding.request_hash
 
         for fee, allocated in splits:
             await repo.create_allocation(
@@ -287,13 +305,21 @@ async def _ecrire_versement(
 
         # Les statuts se recalculent une fois les allocations écrites, sur un
         # seul relevé groupé : un aller-retour, pas un par frais touché.
-        apres = await paid_for_fees(db, [fee for fee, _ in splits])
-        for fee, _allocated in splits:
-            recompute_fee_status(fee, apres.get(fee.id, Decimal("0")))
+        if not pending:
+            for fee, allocated in splits:
+                recompute_fee_status(fee, deja_verse.get(fee.id, Decimal("0")) + allocated)
 
         await db.flush()
 
         journal = _journal_versement(enrollment_id, data, splits, demandees)
+        if funding is not None:
+            journal.update(
+                funding_organization_id=funding.organization_id,
+                funding_organization_name=funding.organization_name,
+                funding_category_name=funding.category_name,
+                status=payment.status,
+                validation_required=funding.validation_required,
+            )
 
         # Nom et fiches liees pris sur l'inscription deja verrouillee et son
         # eleve deja precharge (`get_enrollment_for_update`) : le journal dit
@@ -342,7 +368,7 @@ async def create_payment(
     logger.warning(
         "POST /payments (legacy) appelé pour enrollment_fee_id=%s. "
         "Préférer POST /enrollments/{id}/payments (auto-allocation).",
-        data.enrollment_fee_id,
+        log_safe(data.enrollment_fee_id),
     )
 
     received_by = actor.user_id
@@ -353,7 +379,7 @@ async def create_payment(
         if enrollment_fee is None:
             raise NotFoundError("EnrollmentFee", data.enrollment_fee_id)
 
-        deja_verse = await fees_paid.paid_by_enrollment(db, enrollment_fee.enrollment_id)
+        deja_verse = await repo.completed_amounts_for_locked_fees(db, [enrollment_fee.id])
         total_paid = deja_verse.get(data.enrollment_fee_id, Decimal("0"))
         remaining = cash_remaining(enrollment_fee.status, enrollment_fee.amount, total_paid)
         if remaining <= 0:
@@ -391,8 +417,7 @@ async def create_payment(
         )
         await db.flush()
 
-        apres = await paid_for_fees(db, [enrollment_fee])
-        recompute_fee_status(enrollment_fee, apres.get(enrollment_fee.id, Decimal("0")))
+        recompute_fee_status(enrollment_fee, total_paid + data.amount)
         await db.flush()
 
         await audit_log(

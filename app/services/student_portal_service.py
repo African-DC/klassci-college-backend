@@ -150,6 +150,9 @@ async def get_fees(db: AsyncSession, user_id: int) -> StudentFeesResponse:
                 status=p.status,
                 reference=p.reference,
                 created_at=p.created_at,
+                funding_organization_name=(
+                    p.funding_organization_name if p.method == "institutional_funding" else None
+                ),
             )
             for p, montant in payments_by_fee.get(ef.id, [])
         ]
@@ -170,6 +173,7 @@ async def get_fees(db: AsyncSession, user_id: int) -> StudentFeesResponse:
                 amount=ef.amount,
                 status=ef.status,
                 payments=payments,
+                paid_amount=fee_paid,
             )
         )
 

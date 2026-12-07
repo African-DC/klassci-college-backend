@@ -19,7 +19,9 @@ from app.core.database import Base
 from app.models.academic import AcademicYear, Class, Level
 from app.models.enrollment import Enrollment
 from app.models.fee import Payment
+from app.models.funding import FundingCategory, FundingOrganization
 from app.models.user import Student
+from app.repositories import funding_repository, payment_journal_repository
 from app.repositories import payment_repository as repo
 from app.repositories.payment_filters import PaymentFilters
 from app.services.payments import query
@@ -209,3 +211,100 @@ async def test_strict_year_does_not_claim_an_orphan(db: Session) -> None:
     payments, count = await repo.list_payments(_Pont(db), filters=previous, page=1, size=20)
     assert count == 1
     assert {payment.id for payment in payments} == {2}
+
+
+@pytest.mark.asyncio
+async def test_funding_identity_filters_list_summary_and_journal(db: Session) -> None:
+    db.add(FundingCategory(id=1, code="local", name="Collectivité"))
+    db.flush()
+    db.add_all(
+        [
+            FundingOrganization(id=10, code="a", name="Mairie", category_id=1, active=False),
+            FundingOrganization(id=11, code="b", name="Mairie", category_id=1),
+        ]
+    )
+    db.flush()
+    for pid, org, status, actor, amount in (
+        (10, 10, "completed", CAISSIERE, "60000"),
+        (11, 10, "pending", CAISSIERE, "20000"),
+        (12, 11, "completed", 8, "90000"),
+    ):
+        payment = _versement(pid, 10, amount)
+        payment.method = "institutional_funding"
+        payment.funding_organization_id = org
+        payment.funding_organization_name = "Ancien nom"
+        payment.status = status
+        payment.received_by = actor
+        db.add(payment)
+    db.flush()
+    bridge = _Pont(db)
+    filters = PaymentFilters(funding_organization_id=10, received_by=CAISSIERE)
+    rows, count = await repo.list_payments(bridge, filters=filters, page=1, size=20)
+    summary = await query.get_payments_summary(bridge, filters=filters, received_by=CAISSIERE)
+    journal = await payment_journal_repository.list_for_journal(bridge, filters)
+    assert {row.id for row in rows} == {10, 11} == {row.id for row in journal}
+    journal_count = await payment_journal_repository.count_for_journal(bridge, filters)
+    assert count == summary.payment_count == journal_count == 2
+    assert summary.total_collected == 60000
+    assert summary.total_pending == 20000
+    options, total = await funding_repository.list_journal_organizations(
+        bridge, q="Mairie", page=1, size=25, received_by=CAISSIERE
+    )
+    assert total == 1 and [row[0] for row in options] == [10]
+    all_options, total = await funding_repository.list_journal_organizations(
+        bridge, q="", page=1, size=25, received_by=None
+    )
+    assert total == 2 and {row[0] for row in all_options} == {10, 11}
+
+
+@pytest.mark.asyncio
+async def test_class_student_enrollment_filters_share_journal_scope(db: Session) -> None:
+    bridge = _Pont(db)
+    for filters, expected in (
+        (PaymentFilters(class_id=1, student_id=1), {1, 2}),
+        (PaymentFilters(enrollment_id=10, class_id=1, student_id=1), {1}),
+        (PaymentFilters(class_id=999), set()),
+        (PaymentFilters(student_id=999), set()),
+    ):
+        rows, count = await repo.list_payments(bridge, filters=filters, page=1, size=20)
+        summary = await query.get_payments_summary(bridge, filters=filters, received_by=CAISSIERE)
+        journal = await payment_journal_repository.list_for_journal(bridge, filters)
+        assert {row.id for row in rows} == expected == {row.id for row in journal}
+        assert count == summary.payment_count == len(expected)
+
+
+@pytest.mark.asyncio
+async def test_journal_dimension_options_respect_cashier_and_year(db: Session) -> None:
+    other = _versement(90, 11, "1000")
+    other.received_by = 8
+    db.add(other)
+    db.flush()
+    bridge = _Pont(db)
+    for kind in ("classes", "students"):
+        rows, total = await payment_journal_repository.list_journal_dimensions(
+            bridge,
+            kind=kind,
+            q="",
+            page=1,
+            size=25,
+            filters=PaymentFilters(received_by=CAISSIERE, academic_year_id=ANNEE_COURANTE),
+        )
+        assert total == 1 and [row[0] for row in rows] == [1]
+        rows, total = await payment_journal_repository.list_journal_dimensions(
+            bridge,
+            kind=kind,
+            q="",
+            page=1,
+            size=25,
+            filters=PaymentFilters(received_by=999),
+        )
+        assert total == 0 and rows == []
+    rows, total = await payment_journal_repository.list_journal_dimensions(
+        bridge,
+        kind="students",
+        q="Aya",
+        page=1,
+        size=25,
+        filters=PaymentFilters(received_by=CAISSIERE, class_id=999),
+    )
+    assert total == 0 and rows == []

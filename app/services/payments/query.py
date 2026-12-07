@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -13,6 +13,7 @@ from app.repositories.payment_filters import (
     PaymentFilters,
     apply_payment_scope,
     belongs_to_year,
+    montant_du_perimetre,
 )
 from app.schemas.payment import (
     PaymentListResponse,
@@ -44,9 +45,14 @@ async def list_payments(
     )
 
 
-async def get_payment(db: AsyncSession, payment_id: int) -> PaymentResponse:
+async def get_payment(
+    db: AsyncSession, payment_id: int, *, received_by: int | None = None
+) -> PaymentResponse:
     """Retourne un paiement par ID ou lève 404."""
-    payment = await repo.get_payment_with_allocations(db, payment_id)
+    if received_by is None:
+        payment = await repo.get_payment_with_allocations(db, payment_id)
+    else:
+        payment = await repo.get_payment_with_allocations(db, payment_id, received_by=received_by)
     if payment is None:
         raise NotFoundError("Payment", payment_id)
     return payment_to_response(payment)
@@ -109,6 +115,9 @@ async def get_payments_summary(
     cloisonne = received_by is not None
     filtres = _filtres_avec_annee(filters, academic_year_id)
     annee = filtres.academic_year_id
+    # Sans catégorie : le montant du versement. Avec une catégorie : la part
+    # imputée sur elle, versement par versement (voir `montant_du_perimetre`).
+    montant, relier = montant_du_perimetre(filtres)
 
     total_expected: float | None = None
     completion_rate: float | None = None
@@ -116,17 +125,21 @@ async def get_payments_summary(
         total_expected = float(await installment_repository.mandatory_total_for_year(db, annee))
         total_paid = float(await fees_paid.paid_on_mandatory_for_year(db, annee))
     else:
-        encaisse_stmt = select(
-            func.coalesce(
-                func.sum(
-                    case(
-                        (Payment.status == PaymentStatus.COMPLETED.value, Payment.amount),
-                        else_=0,
-                    )
-                ),
-                0,
+        encaisse_stmt = relier(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Payment.status == PaymentStatus.COMPLETED.value, montant),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                )
             )
-        ).where(Payment.received_by == received_by)
+            .select_from(Payment)
+            .where(Payment.received_by == received_by)
+        )
         # « Encaisse par vous » est un agregat de caisse, comme le compte
         # juste a cote : les deux doivent repondre a la meme question,
         # sinon la carte affiche un montant de l'annee sous un nombre
@@ -134,35 +147,39 @@ async def get_payments_summary(
         encaisse_stmt = await apply_payment_scope(db, encaisse_stmt, filtres)
         total_paid = float((await db.execute(encaisse_stmt)).scalar() or 0)
 
-    pay_stmt = select(
-        func.count().label("payment_count"),
-        func.coalesce(
-            func.sum(
-                case(
-                    (Payment.status == PaymentStatus.COMPLETED.value, Payment.amount),
-                    else_=0,
-                )
-            ),
-            0,
-        ).label("total_collected"),
-        func.coalesce(
-            func.sum(
-                case(
-                    (Payment.status == PaymentStatus.PENDING.value, Payment.amount),
-                    else_=0,
-                )
-            ),
-            0,
-        ).label("total_pending"),
-        func.coalesce(
-            func.sum(
-                case(
-                    (Payment.status == PaymentStatus.CANCELLED.value, Payment.amount),
-                    else_=0,
-                )
-            ),
-            0,
-        ).label("total_cancelled"),
+    pay_stmt = relier(
+        select(
+            # Un versement peut porter plusieurs imputations de la catégorie :
+            # on compte les versements, pas les lignes jointes.
+            func.count(distinct(Payment.id)).label("payment_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Payment.status == PaymentStatus.COMPLETED.value, montant),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("total_collected"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Payment.status == PaymentStatus.PENDING.value, montant),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("total_pending"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Payment.status == PaymentStatus.CANCELLED.value, montant),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("total_cancelled"),
+        ).select_from(Payment)
     )
     if cloisonne:
         pay_stmt = pay_stmt.where(Payment.received_by == received_by)

@@ -294,6 +294,9 @@ async def get_child_fees(db: AsyncSession, user_id: int, student_id: int) -> Chi
                 status=p.status,
                 reference=p.reference,
                 created_at=p.created_at,
+                funding_organization_name=(
+                    p.funding_organization_name if p.method == "institutional_funding" else None
+                ),
             )
             for p, montant in payments_by_fee.get(ef.id, [])
         ]
@@ -312,6 +315,7 @@ async def get_child_fees(db: AsyncSession, user_id: int, student_id: int) -> Chi
                 category_name=category_name,
                 entitlements=entitlements.read(categorie),
                 payments=payments,
+                paid_amount=fee_paid,
             )
         )
 

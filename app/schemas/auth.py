@@ -47,3 +47,7 @@ class UserMeResponse(BaseModel):
     last_name: str
     tenant_id: str
     is_active: bool
+
+
+class SpotlightCapabilityResponse(BaseModel):
+    remote_enabled: bool

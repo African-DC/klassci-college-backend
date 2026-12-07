@@ -25,7 +25,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import TokenData
 from app.core.exceptions import PaymentMethodNotAllowedError
 from app.core.payment_methods import (
+    CONFIGURABLE_METHODS,
     HISTORICAL_METHODS,
+    INSTITUTIONAL_FUNDING,
     SELECTABLE_METHODS,
     method_label,
     method_permission,
@@ -69,14 +71,14 @@ async def granted_methods(db: AsyncSession, actor: TokenData) -> set[str]:
 
         return {
             method
-            for method in SELECTABLE_METHODS
+            for method in CONFIGURABLE_METHODS
             if scope_matches(actor.pat_scopes, method_permission(method))
         }
 
     from app.repositories.permission_repository import list_user_permissions
 
     held = set(await list_user_permissions(db, actor.user_id))
-    return {method for method in SELECTABLE_METHODS if method_permission(method) in held}
+    return {method for method in CONFIGURABLE_METHODS if method_permission(method) in held}
 
 
 async def allowed_methods_for(db: AsyncSession, actor: TokenData) -> list[str]:
@@ -89,11 +91,17 @@ async def allowed_methods_for(db: AsyncSession, actor: TokenData) -> list[str]:
     """
     accepted = await school_accepted_methods(db)
     granted = await granted_methods(db, actor)
-    return [
+    allowed = [
         method
         for method in SELECTABLE_METHODS
         if method in granted and (accepted is None or method in accepted)
     ]
+    if INSTITUTIONAL_FUNDING in granted:
+        from app.services.funding_policy import get_settings
+
+        if (await get_settings(db)).funding_enabled:
+            allowed.append(INSTITUTIONAL_FUNDING)
+    return allowed
 
 
 async def ensure_method_allowed(db: AsyncSession, actor: TokenData, method: str) -> None:
@@ -104,6 +112,17 @@ async def ensure_method_allowed(db: AsyncSession, actor: TokenData, method: str)
     qui n'y a pas droit. Inverser reviendrait à répondre « voyez la caisse » à
     quelqu'un dont l'école n'accepte pas du tout ce moyen.
     """
+    if method == INSTITUTIONAL_FUNDING:
+        from app.services.funding_policy import get_settings
+
+        if not (await get_settings(db)).funding_enabled:
+            raise PaymentMethodNotAllowedError("Les prises en charge ne sont pas activées.")
+        if method not in await granted_methods(db, actor):
+            raise PaymentMethodNotAllowedError(
+                "Vous n'êtes pas autorisé à encaisser par prise en charge."
+            )
+        return
+
     if method in HISTORICAL_METHODS:
         raise PaymentMethodNotAllowedError(
             f"« {method_label(method)} » est une valeur historique : elle reste "

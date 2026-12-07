@@ -9,10 +9,11 @@ Architecture (refactor 2026-05-17) :
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.payment_methods import SELECTABLE_METHODS
+from app.core.payment_methods import CONFIGURABLE_METHODS, INSTITUTIONAL_FUNDING, SELECTABLE_METHODS
 from app.schemas.fee import FeeEntitlement
 
 #: Ce qu'un formulaire peut soumettre. `mobile_money` en est volontairement
@@ -52,6 +53,7 @@ class EnrollmentPaymentCreate(BaseModel):
     method: str
     reference: str | None = None
     notes: str | None = None
+    funding_organization_id: int | None = Field(default=None, gt=0)
     #: Tirée par l'écran au moment de l'envoi, renvoyée identique à chaque
     #: nouvelle tentative. Une clé déjà vue rend le versement déjà enregistré.
     idempotency_key: str | None = Field(
@@ -85,9 +87,28 @@ class EnrollmentPaymentCreate(BaseModel):
     @field_validator("method")
     @classmethod
     def valid_method(cls, v: str) -> str:
-        if v not in _ALLOWED_METHODS:
-            raise ValueError(f"method must be one of {sorted(_ALLOWED_METHODS)}")
+        if v not in CONFIGURABLE_METHODS:
+            raise ValueError(f"method must be one of {sorted(CONFIGURABLE_METHODS)}")
         return v
+
+    @model_validator(mode="after")
+    def validate_funding(self) -> Self:
+        if self.method != INSTITUTIONAL_FUNDING:
+            if self.funding_organization_id is not None:
+                raise ValueError("Un financeur est réservé aux prises en charge.")
+            return self
+        if self.funding_organization_id is None:
+            raise ValueError("Sélectionnez un organisme financeur.")
+        if not self.idempotency_key:
+            raise ValueError("Une clé d'idempotence est obligatoire.")
+        if not self.reference or not self.reference.strip() or len(self.reference.strip()) > 100:
+            raise ValueError("Une référence justificative de 1 à 100 caractères est obligatoire.")
+        self.reference = self.reference.strip()
+        if self.amount > Decimal("9999999999999.99") or self.amount % Decimal("0.01"):
+            raise ValueError("Montant institutionnel invalide.")
+        if any(line.amount % Decimal("0.01") for line in self.allocations):
+            raise ValueError("Les imputations doivent avoir au plus deux décimales.")
+        return self
 
 
 class PaymentCreate(BaseModel):
@@ -102,6 +123,13 @@ class PaymentCreate(BaseModel):
     method: str
     reference: str | None = None
     notes: str | None = None
+    funding_organization_id: int | None = None
+
+    @model_validator(mode="after")
+    def refuse_funding(self) -> Self:
+        if self.funding_organization_id is not None:
+            raise ValueError("Utilisez le parcours de paiement par inscription.")
+        return self
 
     @field_validator("amount")
     @classmethod
@@ -137,6 +165,11 @@ class PaymentAllocationResponse(BaseModel):
     enrollment_fee_status_after: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class FundingDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(max_length=500)
 
 
 class PaymentCancel(BaseModel):
@@ -190,6 +223,12 @@ class PaymentResponse(BaseModel):
     status: str
     reference: str | None
     received_by: int | None
+    funding_organization_id: int | None = None
+    funding_organization_name: str | None = None
+    funding_category_name: str | None = None
+    funding_validated_by: int | None = None
+    funding_validated_at: datetime | None = None
+    funding_validation_reason: str | None = None
     #: Qui a encaissé, en clair. Sans lui, la ligne ne répond pas à la
     #: première question qu'on lui pose au moment d'un contrôle de caisse.
     received_by_name: str | None = None
@@ -522,3 +561,16 @@ class FeeCategoryOverviewResponse(BaseModel):
     #: taux : l'ordre des cartes ne doit pas dependre des droits du lecteur.
     #: Trier par ce qui va mal est un geste d'ecran, sur des chiffres deja la.
     categories: list[FeeCategoryOverviewRowResponse]
+
+
+class JournalDimensionOption(BaseModel):
+    id: int
+    name: str
+    detail: str | None = None
+
+
+class JournalDimensionPage(BaseModel):
+    items: list[JournalDimensionOption]
+    total: int
+    page: int
+    size: int
