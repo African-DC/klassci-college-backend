@@ -3,6 +3,7 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.fee import Payment
 from app.models.funding import FundingCategory, FundingOrganization
 
 CatalogEntry = FundingCategory | FundingOrganization
@@ -61,6 +62,37 @@ async def list_available(
         select(FundingOrganization.id, FundingOrganization.name, FundingCategory.name)
         .join(FundingCategory, FundingCategory.id == FundingOrganization.category_id)
         .where(FundingOrganization.active.is_(True), FundingCategory.active.is_(True))
+    )
+    if q:
+        stmt = stmt.where(
+            or_(
+                FundingOrganization.name.contains(q, autoescape=True),
+                FundingOrganization.code.contains(q, autoescape=True),
+            )
+        )
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    rows = await db.execute(
+        stmt.order_by(FundingOrganization.name, FundingOrganization.id)
+        .offset((page - 1) * size)
+        .limit(size)
+    )
+    return list(rows.tuples().all()), total
+
+
+async def list_journal_organizations(
+    db: AsyncSession, *, q: str, page: int, size: int, received_by: int | None
+) -> tuple[list[tuple[int, str, str]], int]:
+    """Options historiques, y compris archivées, limitées à la caisse lisible."""
+    visible = select(Payment.id).where(
+        Payment.method == "institutional_funding",
+        Payment.funding_organization_id == FundingOrganization.id,
+    )
+    if received_by is not None:
+        visible = visible.where(Payment.received_by == received_by)
+    stmt = (
+        select(FundingOrganization.id, FundingOrganization.name, FundingCategory.name)
+        .join(FundingCategory, FundingCategory.id == FundingOrganization.category_id)
+        .where(visible.exists())
     )
     if q:
         stmt = stmt.where(

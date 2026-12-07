@@ -42,7 +42,9 @@ def period_label(date_from: datetime | None, date_to: datetime | None) -> str:
     return ALL_PERIODS
 
 
-def filters_label(*, status: str | None, method: str | None) -> str:
+def filters_label(
+    *, status: str | None, method: str | None, funding_organization_id: int | None = None
+) -> str:
     """Énumère les filtres appliqués, ou renvoie une chaîne vide.
 
     Une chaîne vide se lit « aucun filtre » à l'affichage, ce qui est exact.
@@ -54,6 +56,8 @@ def filters_label(*, status: str | None, method: str | None) -> str:
         parts.append(f"État : {status_label(status)}")
     if method:
         parts.append(f"Moyen de paiement : {method_label(method)}")
+    if funding_organization_id is not None:
+        parts.append(f"Financeur n° {funding_organization_id}")
     return " · ".join(parts)
 
 

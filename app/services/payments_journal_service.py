@@ -236,7 +236,11 @@ async def load_journal(
     return build_journal(
         payments,
         period_label=describe_period(filters.date_from, filters.date_to),
-        filters_label=describe_filters(status=filters.status, method=filters.method),
+        filters_label=describe_filters(
+            status=filters.status,
+            method=filters.method,
+            funding_organization_id=filters.funding_organization_id,
+        ),
         scope_label=describe_scope(restricted=restricted, cashier_name=cashier_name(porteur)),
         school=school,
         total_found=total_found,

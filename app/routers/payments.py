@@ -52,6 +52,7 @@ router = APIRouter(prefix="/payments", tags=["payments"])
 async def list_payments(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
     enrollment_fee_id: int | None = Query(None),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
@@ -87,6 +88,7 @@ async def list_payments(
         filters=PaymentFilters(
             status=status_filter,
             method=method,
+            funding_organization_id=funding_organization_id,
             enrollment_fee_id=enrollment_fee_id,
             date_from=date_from,
             date_to=date_to,
@@ -147,6 +149,7 @@ async def get_payments_summary(
     linked_year_only: bool = Query(False),
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
     search: str | None = Query(None),
@@ -189,6 +192,7 @@ async def get_payments_summary(
         filters=PaymentFilters(
             status=status_filter,
             method=method,
+            funding_organization_id=funding_organization_id,
             date_from=date_from,
             date_to=date_to,
             search=search,
@@ -231,6 +235,7 @@ async def list_cashiers(
 async def export_payments(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
+    funding_organization_id: int | None = Query(None, gt=0),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
     search: str | None = Query(None),
@@ -254,6 +259,7 @@ async def export_payments(
     filters = PaymentFilters(
         status=status_filter,
         method=method,
+        funding_organization_id=funding_organization_id,
         date_from=date_from,
         date_to=date_to,
         search=search,
@@ -577,6 +583,35 @@ async def get_payment_receipt(
     )
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@router.get("/journal-funding-organizations", response_model=FundingOptionPage)
+async def list_journal_funding_organizations(
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1),
+    size: int = Query(25, ge=1, le=100),
+    current_user: TokenData = Depends(get_current_user),
+    can_read_all: bool = has_permission("payments:read:all"),
+    _: None = require_permission("payments:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FundingOptionPage:
+    rows, total = await funding_repository.list_journal_organizations(
+        db,
+        q=q.strip(),
+        page=page,
+        size=size,
+        received_by=cashier_scope(
+            requested_received_by=None,
+            can_read_all=can_read_all,
+            current_user_id=current_user.user_id,
+        ),
+    )
+    return FundingOptionPage(
+        items=[FundingOption(id=row[0], name=row[1], category_name=row[2]) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
 
 
 @router.get("/funding-organizations", response_model=FundingOptionPage)
