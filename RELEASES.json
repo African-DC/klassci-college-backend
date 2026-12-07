@@ -10,7 +10,7 @@
       "sections": {
         "Added": [
           {
-            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections",
+            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections et nom historique du financeur sur l’état individuel des frais PDF",
             "audience": [
               "comptable",
               "direction",

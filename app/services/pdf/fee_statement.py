@@ -18,6 +18,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.services.pdf import components as ui
 from app.services.pdf._helpers import enum_value, format_decimal
 from app.services.pdf.theme import PDFTheme, method_label
@@ -65,6 +66,9 @@ def _payment_rows(payments: list[dict[str, Any]]) -> list[list[Any]]:
             else str(created_at or "")
         )
         method_key = enum_value(p.get("method", "")) or ""
+        label = method_label(method_key)
+        if method_key == INSTITUTIONAL_FUNDING and p.get("funding_organization_name"):
+            label = f"{label} · {p['funding_organization_name']}"
         reference = p.get("reference") or "—"
         amount = p.get("amount")
         status_key = enum_value(p.get("status", "completed")) or "completed"
@@ -72,7 +76,7 @@ def _payment_rows(payments: list[dict[str, Any]]) -> list[list[Any]]:
             [
                 f"#{pay_id}",
                 date_str,
-                method_label(method_key),
+                label,
                 {"value": reference, "type": "muted"},
                 {"value": _fmt(amount), "type": "num-emphasis"},
                 {"value": status_key, "type": "pill"},
@@ -87,7 +91,7 @@ def generate_fee_statement_pdf(data: dict[str, Any], school_settings: dict[str, 
     data keys :
         student_name, class_name, academic_year_name, enrollment_id,
         fees: list[{category_name, amount, paid, remaining, status, entitlements}],
-        payments: list[{id, created_at, method, reference, amount, status}],
+        payments: list[{id, created_at, method, funding_organization_name, reference, amount, status}],
         totals: {total_expected, total_paid, total_remaining, completion_rate},
         issued_at: datetime
     """

@@ -97,6 +97,7 @@ async def _build_payments_section(db: AsyncSession, enrollment_id: int) -> list[
                 "id": p.id,
                 "created_at": p.created_at,
                 "method": enum_value(p.method),
+                "funding_organization_name": p.funding_organization_name,
                 "reference": p.reference,
                 "amount": p.amount,
                 "status": enum_value(p.status),
