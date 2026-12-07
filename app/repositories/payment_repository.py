@@ -22,6 +22,7 @@ from app.models.fee import (
     FeeVariant,
     Payment,
     PaymentAllocation,
+    PaymentStatus,
 )
 from app.repositories.payment_filters import PaymentFilters, apply_payment_scope
 
@@ -209,7 +210,7 @@ async def get_enrollment_fees_ordered_by_priority(
         .order_by(FeeCategory.priority.asc(), EnrollmentFee.id.asc())
     )
     if lock:
-        stmt = stmt.with_for_update(of=EnrollmentFee)
+        stmt = stmt.with_for_update(of=EnrollmentFee).execution_options(populate_existing=True)
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -323,3 +324,24 @@ async def get_allocations_for_payment(db: AsyncSession, payment_id: int) -> list
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def completed_amounts_for_locked_fees(
+    db: AsyncSession, fee_ids: list[int]
+) -> dict[int, Decimal]:
+    """Lecture courante MySQL des versements complétés, après verrou des frais."""
+    if not fee_ids:
+        return {}
+    stmt = (
+        select(PaymentAllocation.enrollment_fee_id, PaymentAllocation.amount)
+        .join(Payment, Payment.id == PaymentAllocation.payment_id)
+        .where(
+            PaymentAllocation.enrollment_fee_id.in_(fee_ids),
+            Payment.status == PaymentStatus.COMPLETED.value,
+        )
+        .with_for_update()
+    )
+    totals: dict[int, Decimal] = {}
+    for fee_id, amount in (await db.execute(stmt)).all():
+        totals[fee_id] = totals.get(fee_id, Decimal("0")) + amount
+    return totals

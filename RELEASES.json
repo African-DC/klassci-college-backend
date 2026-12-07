@@ -1356,6 +1356,14 @@
         ],
         "Fixed": [
           {
+            "text": "Validation des versements en attente : le reste dû et les imputations mémorisées sont vérifiés avant tout règlement définitif",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Inscriptions : les pastilles Affectation comptent et filtrent toutes les inscriptions de la sélection, pas seulement celles déjà affichées",
             "audience": [
               "administration",
