@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str  # ex: mysql+aiomysql://user:pass@host:3306/{tenant}
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
-    # Privileged arbitrary SQL is disabled unless explicitly enabled for maintenance.
-    RAW_SQL_EXECUTION_ENABLED: bool = False
+    # Only fixed read-only diagnostics can be enabled for platform maintenance.
+    DB_DIAGNOSTICS_ENABLED: bool = False
     # Delai laisse a `alembic upgrade` par base. Un depassement ne suspend
     # rien : il TUE la migration en cours et laisse la base a moitie migree.
     # Genereux a dessein — attendre coute moins cher que reparer a la main.

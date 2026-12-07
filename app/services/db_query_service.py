@@ -1,13 +1,4 @@
-"""Raw-SQL execution against any tenant DB. Risky by design (Path F).
-
-Mitigations:
-- ``dry_run=True`` mode returns warnings without executing — agents and
-  humans should always preview first.
-- Heuristic warnings flag DROP / TRUNCATE / DELETE-without-WHERE.
-- Multi-statement queries are rejected at the schema layer.
-- Result rows truncated to ``limit`` to bound memory.
-- Every execution is audit-logged via the dispatching router.
-"""
+"""Preview arbitrary SQL without executing it; run only fixed read-only diagnostics."""
 
 import re
 import time
@@ -15,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql.elements import TextClause
 
 from app.core.config import settings
 from app.core.database import SYSTEM_DATABASES, tenant_database_url
@@ -50,8 +42,8 @@ def _update_without_where(sql: str) -> bool:
 #
 # `students.last_name_key` et `first_name_key` portent la forme comparable du
 # nom, celle qu'interroge la détection de doublon. Le modèle les maintient à
-# chaque écriture ORM — mais cette console écrit en SQL brut, donc hors du
-# modèle, et c'est le seul chemin du dépôt qui contourne ce validateur. Un
+# chaque écriture ORM. L'aperçu avertit si une correction SQL envisagée
+# hors de l'application contourne ce validateur. Un
 # `UPDATE students SET last_name = ...` laisse la clé sur l'ancienne
 # orthographe : l'élève devient invisible à la détection, donc recréable en
 # double, avec une seconde ardoise que personne ne rapprochera de la première.
@@ -182,6 +174,24 @@ def analyse_sql(sql: str) -> list[dict[str, str]]:
     return warnings
 
 
+def diagnostic_statement(sql: str) -> TextClause:
+    """Translate exact allowlisted diagnostics to trusted constant statements.
+
+    No request text, identifier or literal is interpolated into SQL. This is
+    intentionally not a general SQL parser or a SELECT-prefix allowlist.
+    """
+    normalized = " ".join(sql.strip().split()).upper()
+    if normalized == "SELECT 1":
+        return text("SELECT 1")
+    if normalized == "SELECT COUNT(*) FROM STUDENTS":
+        return text("SELECT COUNT(*) FROM students")
+    if normalized == "SELECT COUNT(*) FROM ENROLLMENTS":
+        return text("SELECT COUNT(*) FROM enrollments")
+    if normalized == "SELECT COUNT(*) FROM PAYMENTS":
+        return text("SELECT COUNT(*) FROM payments")
+    raise PermissionDeniedError("Only approved read-only diagnostics can be executed")
+
+
 async def execute_sql(
     tenant_slug: str,
     sql: str,
@@ -193,38 +203,30 @@ async def execute_sql(
     validate_tenant_slug(tenant_slug)
     if tenant_slug in SYSTEM_DATABASES:
         raise PermissionDeniedError("System database is not a tenant")
-    if not settings.RAW_SQL_EXECUTION_ENABLED:
-        raise PermissionDeniedError("Raw SQL execution is disabled")
+    if not settings.DB_DIAGNOSTICS_ENABLED:
+        raise PermissionDeniedError("DB diagnostics are disabled")
+    statement = diagnostic_statement(sql)
+    if not 1 <= limit <= 10_000:
+        raise ValueError("Invalid diagnostic row limit")
     start = time.perf_counter()
     async with short_lived_engine(tenant_database_url(tenant_slug), pool_pre_ping=True) as engine:
-        async with engine.begin() as conn:
+        async with engine.connect() as conn:
             try:
-                result = await conn.execute(text(sql))
+                result = await conn.execute(statement)
             except SQLAlchemyError as exc:
-                raise RuntimeError(f"SQL error: {exc.__class__.__name__}: {exc}") from exc
+                raise RuntimeError("DB diagnostic failed") from exc
 
             elapsed_ms = (time.perf_counter() - start) * 1000
-
-            if result.returns_rows:
-                fetched = result.fetchmany(limit + 1)
-                truncated = len(fetched) > limit
-                rows = fetched[:limit]
-                columns = list(result.keys())
-                serialised = [[_serialise(v) for v in row] for row in rows]
-                return {
-                    "rowcount": len(rows),
-                    "columns": columns,
-                    "rows": serialised,
-                    "elapsed_ms": elapsed_ms,
-                    "truncated": truncated,
-                }
-
+            fetched = result.fetchmany(limit + 1)
+            truncated = len(fetched) > limit
+            rows = fetched[:limit]
+            columns = list(result.keys())
             return {
-                "rowcount": result.rowcount,
-                "columns": [],
-                "rows": [],
+                "rowcount": len(rows),
+                "columns": columns,
+                "rows": [[_serialise(v) for v in row] for row in rows],
                 "elapsed_ms": elapsed_ms,
-                "truncated": False,
+                "truncated": truncated,
             }
 
 

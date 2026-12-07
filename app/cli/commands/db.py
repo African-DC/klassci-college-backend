@@ -1,4 +1,4 @@
-"""``klassci db`` — raw SQL execution against any tenant DB (risky)."""
+"""``klassci db`` — SQL preview and fixed read-only tenant diagnostics."""
 
 import asyncio
 
@@ -9,13 +9,13 @@ from app.cli.output import emit
 
 @click.group("db")
 def db_group() -> None:
-    """Raw SQL operations. Always preview with --dry-run first."""
+    """Preview SQL; execution is limited to approved read-only diagnostics."""
 
 
 @db_group.command("query")
 @click.argument("sql")
 @click.option("--tenant", "tenant_slug", required=True, help="Target tenant DB.")
-@click.option("--execute", is_flag=True, help="Actually run the SQL (default = dry-run).")
+@click.option("--execute", is_flag=True, help="Run an approved read-only diagnostic (default = preview).")
 @click.option("--limit", default=1000, type=click.IntRange(1, 10_000), show_default=True)
 @click.option("--yes", is_flag=True, help="Skip the confirmation prompt when --execute is on.")
 @click.pass_context
@@ -27,7 +27,7 @@ def db_query(
     limit: int,
     yes: bool,
 ) -> None:
-    """Run a SQL query. Without --execute you get warnings only (preview)."""
+    """Preview SQL or execute SELECT 1 / approved table counts (students, enrollments, payments)."""
     from app.cli.context import get_dispatcher
 
     dispatcher = get_dispatcher(ctx)

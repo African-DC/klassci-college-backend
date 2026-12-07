@@ -9,7 +9,7 @@ from sqlalchemy.dialects.mysql import dialect
 from app.core.config import settings
 from app.core.exceptions import PermissionDeniedError
 from app.schemas.db_query import DBQueryRequest
-from app.services.db_query_service import _update_without_where, execute_sql
+from app.services.db_query_service import _update_without_where, diagnostic_statement, execute_sql
 from app.services.tenants.provisioning import CreateTenantSchema, create_tenant_database
 
 
@@ -58,8 +58,40 @@ def test_schema_rejects_invalid_target(slug: str) -> None:
 
 @pytest.mark.asyncio
 async def test_service_disabled_before_connect(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "RAW_SQL_EXECUTION_ENABLED", False)
+    monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", False)
     with patch("app.services.db_query_service.short_lived_engine") as engine:
         with pytest.raises(PermissionDeniedError):
             await execute_sql("local", "SELECT 1", limit=1)
+        engine.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "sql,expected",
+    [
+        (" select 1 ", "SELECT 1"),
+        ("SELECT COUNT(*) FROM students", "SELECT COUNT(*) FROM students"),
+        ("SELECT COUNT(*) FROM enrollments", "SELECT COUNT(*) FROM enrollments"),
+        ("SELECT COUNT(*) FROM payments", "SELECT COUNT(*) FROM payments"),
+    ],
+)
+def test_diagnostics_compile_only_trusted_statements(sql: str, expected: str) -> None:
+    assert str(diagnostic_statement(sql)) == expected
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT email FROM users",
+        "SELECT 1 + 1",
+        "SELECT COUNT(*) FROM other_school.students",
+        "SELECT COUNT(*) FROM students WHERE id = 1",
+        "UPDATE students SET city = 'X'",
+    ],
+)
+@pytest.mark.asyncio
+async def test_unapproved_sql_never_opens_connection(sql: str, monkeypatch) -> None:
+    monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", True)
+    with patch("app.services.db_query_service.short_lived_engine") as engine:
+        with pytest.raises(PermissionDeniedError):
+            await execute_sql("local", sql, limit=1)
         engine.assert_not_called()

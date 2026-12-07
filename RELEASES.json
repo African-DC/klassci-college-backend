@@ -3156,7 +3156,7 @@
         ],
         "Security": [
           {
-            "text": "Console SQL : aperçu réservé à la plateforme ; exécution brute désactivée par défaut et réactivable uniquement pour maintenance contrôlée",
+            "text": "Console SQL : aperçu libre réservé à la plateforme ; seuls des diagnostics prédéfinis en lecture seule peuvent être activés",
             "audience": [
               "super-admin",
               "devops"
