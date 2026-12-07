@@ -247,6 +247,7 @@ async def get_enrollment_for_update(db: AsyncSession, enrollment_id: int) -> Enr
             selectinload(Enrollment.student).selectinload(Student.user),
         )
         .with_for_update(of=Enrollment)
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(stmt)
     return result.scalar_one_or_none()

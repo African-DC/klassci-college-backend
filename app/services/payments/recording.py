@@ -20,7 +20,7 @@ from app.core.audit_values import ref, subject_of
 from app.core.dependencies import TokenData
 from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.core.payment_methods import DRAWER_METHODS, INSTITUTIONAL_FUNDING
-from app.models.enrollment import EnrollmentStatus
+from app.models.enrollment import EnrollmentStatus, is_closed
 from app.models.fee import (
     EnrollmentFee,
     PaymentStatus,
@@ -204,6 +204,8 @@ async def _ecrire_versement(
         enrollment = await repo.get_enrollment_for_update(db, enrollment_id)
         if enrollment is None:
             raise NotFoundError("Enrollment", enrollment_id)
+        if funding is not None and is_closed(enrollment.status):
+            raise BusinessValidationError("Cette inscription est clôturée.")
 
         # Tous les frais, pas seulement ceux qui restent dus : c'est ce qui
         # permet de distinguer un frais deja solde d'un frais qui n'appartient

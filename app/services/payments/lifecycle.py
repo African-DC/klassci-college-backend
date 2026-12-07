@@ -38,6 +38,7 @@ async def _load_payment_for_transition(db: AsyncSession, payment_id: int) -> Pay
             selectinload(Payment.allocations).selectinload(PaymentAllocation.enrollment_fee),
         )
         .with_for_update(of=Payment)
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(stmt)
     payment = result.scalar_one_or_none()
