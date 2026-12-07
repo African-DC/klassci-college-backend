@@ -20,8 +20,8 @@ from app.models.academic import AcademicYear, Class, Level
 from app.models.enrollment import Enrollment
 from app.models.fee import Payment
 from app.models.funding import FundingCategory, FundingOrganization
-from app.repositories import funding_repository, payment_journal_repository
 from app.models.user import Student
+from app.repositories import funding_repository, payment_journal_repository
 from app.repositories import payment_repository as repo
 from app.repositories.payment_filters import PaymentFilters
 from app.services.payments import query
