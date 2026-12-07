@@ -561,3 +561,16 @@ class FeeCategoryOverviewResponse(BaseModel):
     #: taux : l'ordre des cartes ne doit pas dependre des droits du lecteur.
     #: Trier par ce qui va mal est un geste d'ecran, sur des chiffres deja la.
     categories: list[FeeCategoryOverviewRowResponse]
+
+
+class JournalDimensionOption(BaseModel):
+    id: int
+    name: str
+    detail: str | None = None
+
+
+class JournalDimensionPage(BaseModel):
+    items: list[JournalDimensionOption]
+    total: int
+    page: int
+    size: int

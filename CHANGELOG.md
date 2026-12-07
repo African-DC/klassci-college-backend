@@ -9,7 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
-- Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles *(comptable, direction, administration)*
+- Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
 - Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs *(direction, administration)*
 - Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes *(direction, administration)*
 - Spotlight : recherchez vos dossiers autorisés et consultez les inscriptions, absences, évaluations en attente et lignes de frais impayées *(administration)*
