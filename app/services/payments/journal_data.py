@@ -56,6 +56,7 @@ class JournalLine:
     status: str
     cashier: str
     funding_organization_name: str | None = None
+    funding_organization_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

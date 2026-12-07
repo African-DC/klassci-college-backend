@@ -357,3 +357,19 @@ def test_funding_journal_keeps_snapshot_and_counts_only_completed() -> None:
         for row in workbook["Journal"].iter_rows()
         for cell in row
     )
+
+
+def test_funding_totals_use_identity_not_mutable_names() -> None:
+    first = _versement(1, montant="10000", method="institutional_funding")
+    renamed = _versement(2, montant="20000", method="institutional_funding")
+    homonym = _versement(3, montant="40000", method="institutional_funding")
+    first.funding_organization_id = renamed.funding_organization_id = 11
+    homonym.funding_organization_id = 12
+    first.funding_organization_name = "Ancien nom"
+    renamed.funding_organization_name = homonym.funding_organization_name = "Mairie"
+    journal = _journal([first, renamed, homonym])
+    assert {group.key: group.total for group in journal.by_funding_organization} == {
+        "Mairie (n° 11)": Decimal("30000"),
+        "Mairie (n° 12)": Decimal("40000"),
+    }
+    assert journal.lines[0].funding_organization_name == "Ancien nom"
