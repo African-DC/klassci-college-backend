@@ -18,10 +18,10 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from app.core.payment_methods import INSTITUTIONAL_FUNDING
+from app.core.payment_methods import method_label_with_funder
 from app.services.pdf import components as ui
 from app.services.pdf._helpers import enum_value, format_decimal
-from app.services.pdf.theme import PDFTheme, method_label
+from app.services.pdf.theme import PDFTheme
 
 
 def _fmt(v: Any) -> str:
@@ -66,9 +66,7 @@ def _payment_rows(payments: list[dict[str, Any]]) -> list[list[Any]]:
             else str(created_at or "")
         )
         method_key = enum_value(p.get("method", "")) or ""
-        label = method_label(method_key)
-        if method_key == INSTITUTIONAL_FUNDING and p.get("funding_organization_name"):
-            label = f"{label} · {p['funding_organization_name']}"
+        label = method_label_with_funder(method_key, p.get("funding_organization_name"))
         reference = p.get("reference") or "—"
         amount = p.get("amount")
         status_key = enum_value(p.get("status", "completed")) or "completed"

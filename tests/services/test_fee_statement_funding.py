@@ -38,9 +38,30 @@ async def test_statement_preserves_historical_funding_name(monkeypatch):
     ("method", "name", "expected"),
     [
         ("cash", None, "Espèces"),
-        ("cash", "Ignored", "Espèces"),
         ("institutional_funding", None, "Prise en charge"),
+        ("institutional_funding", "Mairie", "Prise en charge · Mairie"),
     ],
 )
-def test_statement_method_fallback(method, name, expected):
+def test_statement_method_label_with_optional_funder(method, name, expected):
     assert _payment_rows([{"method": method, "funding_organization_name": name}])[0][2] == expected
+
+
+@pytest.mark.asyncio
+async def test_statement_drops_funder_name_outside_institutional_funding(monkeypatch):
+    payment = SimpleNamespace(
+        id=2,
+        created_at=datetime(2026, 12, 7),
+        method="cash",
+        funding_organization_name="Ancien financeur",
+        reference=None,
+        amount=Decimal("1000"),
+        status="completed",
+    )
+    monkeypatch.setattr(
+        fee_statement_service.repo,
+        "get_payments_by_enrollment_id",
+        AsyncMock(return_value=[payment]),
+    )
+    rows = await fee_statement_service._build_payments_section(AsyncMock(), 2)
+    assert rows[0]["funding_organization_name"] is None
+    assert _payment_rows(rows)[0][2] == "Espèces"
