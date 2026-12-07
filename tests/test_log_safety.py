@@ -7,8 +7,6 @@ import pytest
 from app.core.log_safety import log_safe
 from app.services import email_service
 
-journal = logging.getLogger("tests.log_safety")
-
 
 @pytest.mark.parametrize(
     ("brute", "attendu"),
@@ -27,16 +25,6 @@ def test_log_safe_escapes_line_breaks(brute: str, attendu: str) -> None:
 def test_log_safe_accepts_any_value_and_returns_text() -> None:
     assert log_safe(42) == "42"
     assert log_safe(None) == "None"
-
-
-def test_crlf_value_stays_on_one_log_line(caplog: pytest.LogCaptureFixture) -> None:
-    with caplog.at_level(logging.WARNING, logger="tests.log_safety"):
-        journal.warning("evenement %s", log_safe("Dupont\r\nINFO entree forgee"))
-
-    assert len(caplog.records) == 1
-    message = caplog.records[0].getMessage()
-    assert "\n" not in message
-    assert "\r" not in message
 
 
 def test_send_email_without_smtp_logs_one_line_for_crlf_recipient(
