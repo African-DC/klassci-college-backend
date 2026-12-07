@@ -33,7 +33,6 @@ from app.services.payments import allocation_invariant
 from app.services.payments._allocation import (
     _can_receive_cash,
     _pourquoi_rien_a_recevoir,
-    paid_for_fees,
     recompute_fee_status,
 )
 from app.services.payments._correction import ensure_cashier_may_correct, motif_valide
@@ -78,6 +77,7 @@ async def reallocate_payment(
         )
 
     async with db.begin_nested():
+        await repo.lock_payment_enrollment(db, payment_id)
         payment = await _load_for_reallocation(db, payment_id)
 
         if payment.status != PaymentStatus.COMPLETED.value:
@@ -101,8 +101,13 @@ async def reallocate_payment(
                 f"or vous en déplacez {amount} XOF. On ne déplace pas plus qu'il n'y a."
             )
 
-        frais_depart = await repo.get_enrollment_fee_for_update(db, from_fee_id)
-        frais_arrivee = await repo.get_enrollment_fee_for_update(db, to_fee_id)
+        # Stable ordering even if two corrections reverse source and destination.
+        locked = {
+            fee_id: await repo.get_enrollment_fee_for_update(db, fee_id)
+            for fee_id in sorted((from_fee_id, to_fee_id))
+        }
+        frais_depart = locked[from_fee_id]
+        frais_arrivee = locked[to_fee_id]
         if frais_depart is None or frais_arrivee is None:
             raise NotFoundError(
                 "EnrollmentFee", to_fee_id if frais_arrivee is None else from_fee_id
@@ -113,13 +118,16 @@ async def reallocate_payment(
         # répondre « introuvable » d'un côté et « pas à vous » de l'autre
         # apprendrait quels identifiants existent ailleurs, sur un objet qui
         # porte de l'argent.
-        if frais_arrivee.enrollment_id != frais_depart.enrollment_id:
+        if (
+            frais_depart.enrollment_id != payment.enrollment_id
+            or frais_arrivee.enrollment_id != payment.enrollment_id
+        ):
             raise ConflictError(
                 f"Le frais #{to_fee_id} n'appartient pas à cette inscription : "
                 "aucune imputation ne peut y être déplacée."
             )
 
-        verses = await paid_for_fees(db, [frais_depart, frais_arrivee])
+        verses = await repo.completed_amounts_for_locked_fees(db, [from_fee_id, to_fee_id])
         deja_sur_arrivee = verses.get(frais_arrivee.id, Decimal("0"))
         if not _can_receive_cash(frais_arrivee, deja_sur_arrivee):
             raise ConflictError(_pourquoi_rien_a_recevoir(to_fee_id, frais_arrivee))
@@ -153,7 +161,7 @@ async def reallocate_payment(
         await db.flush()
 
         touches = [frais_depart, frais_arrivee]
-        verses = await paid_for_fees(db, touches)
+        verses = await repo.completed_amounts_for_locked_fees(db, [from_fee_id, to_fee_id])
         for frais in touches:
             recompute_fee_status(frais, verses.get(frais.id, Decimal("0")))
         await db.flush()
@@ -198,6 +206,7 @@ async def _load_for_reallocation(db: AsyncSession, payment_id: int) -> Payment:
         .where(Payment.id == payment_id)
         .options(selectinload(Payment.allocations))
         .with_for_update(of=Payment)
+        .execution_options(populate_existing=True)
     )
     payment = (await db.execute(stmt)).scalar_one_or_none()
     if payment is None:

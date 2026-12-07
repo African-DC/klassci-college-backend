@@ -74,11 +74,7 @@ async def validate_payment(
         # Same lock order as recording: enrollment before payment and fees.
         # Two distinct pending payments for the same balance must not each
         # hold a payment lock while waiting for the other's allocation.
-        enrollment_id = (
-            await db.execute(select(Payment.enrollment_id).where(Payment.id == payment_id))
-        ).scalar_one_or_none()
-        if enrollment_id is not None:
-            await repo.get_enrollment_for_update(db, enrollment_id)
+        await repo.lock_payment_enrollment(db, payment_id)
         payment = await _load_payment_for_transition(db, payment_id)
         current = payment.status
         _ensure_transition_allowed(current, "completed")
@@ -176,6 +172,7 @@ async def cancel_payment(
     motif = motif_valide(reason)
 
     async with db.begin_nested():
+        await repo.lock_payment_enrollment(db, payment_id)
         payment = await _load_payment_for_transition(db, payment_id)
         current = payment.status
         _ensure_transition_allowed(current, "cancelled")
@@ -210,7 +207,7 @@ async def cancel_payment(
         await db.flush()
 
         touches = []
-        for fee_id in affected_fee_ids:
+        for fee_id in sorted(set(affected_fee_ids)):
             fee = await repo.get_enrollment_fee_for_update(db, fee_id)
             if fee is not None:
                 touches.append(fee)
