@@ -3124,6 +3124,13 @@
         ],
         "Security": [
           {
+            "text": "Envois publics de documents et photos : la limite de quatre transferts simultanés est conservée avec un ou deux processus API",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.",
             "audience": [],
             "pull_request": null

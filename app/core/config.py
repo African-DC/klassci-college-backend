@@ -1,5 +1,6 @@
 """Configuration globale — lue depuis les variables d'environnement / .env."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +9,13 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_NAME: str = "KLASSCI Collège API"
     DEBUG: bool = False
+    # Supported topology for the API launcher: one container, one or two workers.
+    API_WORKERS: int = Field(default=1, ge=1, le=2)
+
+    @property
+    def public_upload_slots_per_worker(self) -> int:
+        """Partition the four public upload slots without increasing their total."""
+        return 4 // self.API_WORKERS
 
     # Database (template — remplacé par tenant dans database.py)
     DATABASE_URL: str  # ex: mysql+aiomysql://user:pass@host:3306/{tenant}
