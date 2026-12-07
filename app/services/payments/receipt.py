@@ -12,8 +12,9 @@ from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
-from app.models.fee import Payment
+from app.core.exceptions import BusinessValidationError, NotFoundError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
+from app.models.fee import Payment, PaymentStatus
 from app.repositories import payment_repository as repo
 from app.repositories.family_receipt_repository import load_family_receipt
 from app.services import fee_entitlements as entitlements
@@ -155,6 +156,8 @@ async def get_family_receipt_pdf(
 
 
 async def _render_receipt(db: AsyncSession, payment: Payment, *, family: bool = False) -> bytes:
+    if payment.method == INSTITUTIONAL_FUNDING and payment.status == PaymentStatus.PENDING.value:
+        raise BusinessValidationError("La prise en charge doit être validée avant émission du reçu.")
     # Même résolution que la liste des versements : l'élève vivant d'abord,
     # l'identité figée ensuite. Un reçu réimprimé après la suppression d'une
     # fiche doit rester opposable, donc porter un nom.
@@ -184,6 +187,7 @@ async def _render_receipt(db: AsyncSession, payment: Payment, *, family: bool = 
         # `enum_value` : SQLAlchemy rend l'objet enum, dont le `str()` donne
         # « PaymentMethod.CASH ». Le PDF a besoin de la valeur brute.
         "method": enum_value(payment.method),
+        "funding_organization_name": getattr(payment, "funding_organization_name", None),
         "reference": payment.reference,
         "status": enum_value(payment.status),
         "cancelled_at": payment.cancelled_at,

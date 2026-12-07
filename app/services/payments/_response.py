@@ -5,8 +5,9 @@ relations (cf. `repo.get_payment_with_allocations`). Aucun fetch DB ici —
 juste de la projection.
 """
 
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.models.enrollment import EnrollmentStatus
-from app.models.fee import Payment, PaymentAllocation
+from app.models.fee import Payment, PaymentAllocation, PaymentStatus
 from app.schemas.fee import FeeEntitlement
 from app.schemas.payment import PaymentAllocationResponse, PaymentResponse
 from app.services import fee_entitlements as entitlements
@@ -106,6 +107,36 @@ def payment_to_response(payment: Payment) -> PaymentResponse:
         status=payment.status,
         reference=payment.reference,
         received_by=payment.received_by,
+        funding_organization_id=(
+            getattr(payment, "funding_organization_id", None)
+            if payment.method == INSTITUTIONAL_FUNDING
+            else None
+        ),
+        funding_organization_name=(
+            getattr(payment, "funding_organization_name", None)
+            if payment.method == INSTITUTIONAL_FUNDING
+            else None
+        ),
+        funding_category_name=(
+            getattr(payment, "funding_category_name", None)
+            if payment.method == INSTITUTIONAL_FUNDING
+            else None
+        ),
+        funding_validated_by=(
+            getattr(payment, "funding_validated_by", None)
+            if payment.method == INSTITUTIONAL_FUNDING
+            else None
+        ),
+        funding_validated_at=(
+            getattr(payment, "funding_validated_at", None)
+            if payment.method == INSTITUTIONAL_FUNDING
+            else None
+        ),
+        funding_validation_reason=(
+            getattr(payment, "funding_validation_reason", None)
+            if payment.method == INSTITUTIONAL_FUNDING
+            else None
+        ),
         received_by_name=cashier_name(getattr(payment, "received_by_user", None)),
         notes=payment.notes,
         cancelled_at=payment.cancelled_at,
@@ -133,6 +164,11 @@ def _attend_validation(payment: Payment) -> bool:
     greenlet, qui rendrait un 500 sur l'encaissement pour un simple libelle
     d'ecran.
     """
+    if (
+        payment.method == INSTITUTIONAL_FUNDING
+        and payment.status != PaymentStatus.COMPLETED.value
+    ):
+        return False
     inscription = getattr(payment, "enrollment", None)
     if inscription is None:
         return False

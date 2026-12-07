@@ -53,6 +53,7 @@ class PaymentMethod(str, enum.Enum):
     MOOV_MONEY = "moov_money"
     BANK_TRANSFER = "bank_transfer"
     CHEQUE = "cheque"
+    INSTITUTIONAL_FUNDING = "institutional_funding"
     MOBILE_MONEY = "mobile_money"
 
 
@@ -448,6 +449,17 @@ class Payment(Base, TimestampMixin):
         BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Identité du tiers figée au moment du versement, même après archivage.
+    funding_organization_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("funding_organizations.id", ondelete="RESTRICT"), index=True
+    )
+    funding_organization_name: Mapped[str | None] = mapped_column(String(255))
+    funding_category_name: Mapped[str | None] = mapped_column(String(150))
+    funding_validated_by: Mapped[int | None] = mapped_column(BigInteger)
+    funding_validated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    funding_validation_reason: Mapped[str | None] = mapped_column(String(500))
+    funding_request_hash: Mapped[str | None] = mapped_column(String(64))
 
     # La trace de l'annulation, sur la ligne elle-meme.
     #

@@ -137,6 +137,8 @@ def payment_column_html(data: dict[str, Any]) -> str:
         items.append(("Année", esc(data["academic_year_name"])))
     items.append(("Date", when))
     items.append(("Moyen", esc(payment_method_display(data.get("method") or ""))))
+    if data.get("funding_organization_name"):
+        items.append(("Financeur", esc(data["funding_organization_name"])))
     if data.get("reference"):
         items.append(("Référence", esc(data["reference"])))
     if data.get("fee_description"):

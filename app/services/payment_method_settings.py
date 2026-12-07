@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import AuditAction, audit_log
 from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.core.payment_methods import (
+    CONFIGURABLE_METHODS,
     DRAWER_METHODS,
-    SELECTABLE_METHODS,
     method_label,
     method_permission,
 )
@@ -40,7 +40,7 @@ def _descriptors() -> list[PaymentMethodDescriptor]:
             label=method_label(method),
             requires_cash_drawer=method in DRAWER_METHODS,
         )
-        for method in SELECTABLE_METHODS
+        for method in CONFIGURABLE_METHODS
     ]
 
 
@@ -56,7 +56,7 @@ async def get_settings(db: AsyncSession) -> PaymentMethodSettingsResponse:
                 role_name=role.name,
                 role_label=role.description or role.name,
                 allowed_methods=[
-                    method for method in SELECTABLE_METHODS if method_permission(method) in held
+                    method for method in CONFIGURABLE_METHODS if method_permission(method) in held
                 ],
             )
         )
@@ -74,7 +74,7 @@ async def update_settings(
     """
     encashing = {role.id: role for role in await repo.list_roles_holding(db, _CREATE_PERMISSION)}
     slug_ids = await repo.permission_ids_by_slug(
-        db, [method_permission(method) for method in SELECTABLE_METHODS]
+        db, [method_permission(method) for method in CONFIGURABLE_METHODS]
     )
 
     async with db.begin_nested():
@@ -83,7 +83,7 @@ async def update_settings(
             if role is None:
                 raise NotFoundError("Role", entry.role_id)
 
-            unknown = [m for m in entry.allowed_methods if m not in SELECTABLE_METHODS]
+            unknown = [m for m in entry.allowed_methods if m not in CONFIGURABLE_METHODS]
             if unknown:
                 raise BusinessValidationError(
                     f"Moyen de paiement inconnu : {', '.join(sorted(unknown))}."

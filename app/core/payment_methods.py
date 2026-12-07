@@ -35,12 +35,16 @@ SELECTABLE_METHODS: Final[tuple[str, ...]] = (
     "cheque",
 )
 
+#: Mode optionnel, jamais accordé implicitement.
+INSTITUTIONAL_FUNDING: Final[str] = "institutional_funding"
+CONFIGURABLE_METHODS: Final[tuple[str, ...]] = SELECTABLE_METHODS + (INSTITUTIONAL_FUNDING,)
+
 #: Valeurs encore presentes en base mais retirees de la saisie.
 HISTORICAL_METHODS: Final[tuple[str, ...]] = ("mobile_money",)
 
 #: Tout ce qu'un etat financier peut rencontrer. L'ordre place l'historique en
 #: dernier : c'est une ligne qui s'eteint a mesure que les annees passent.
-DISPLAY_ORDER: Final[tuple[str, ...]] = SELECTABLE_METHODS + HISTORICAL_METHODS
+DISPLAY_ORDER: Final[tuple[str, ...]] = CONFIGURABLE_METHODS + HISTORICAL_METHODS
 
 #: Les moyens qui engagent un tiroir physique, donc une journee de caisse
 #: ouverte et un comptage en fin de journee. Tous les autres laissent une
@@ -57,6 +61,7 @@ PAYMENT_METHOD_LABELS_FR: Final[dict[str, str]] = {
     "moov_money": "Moov Money",
     "bank_transfer": "Virement bancaire",
     "cheque": "Chèque",
+    INSTITUTIONAL_FUNDING: "Prise en charge",
     "mobile_money": "Mobile Money",
 }
 

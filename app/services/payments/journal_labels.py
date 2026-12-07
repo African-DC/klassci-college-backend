@@ -85,3 +85,8 @@ def scope_label(*, restricted: bool, cashier_name: str | None) -> str:
     if restricted:
         return "Ma caisse"
     return ALL_CASHIERS
+
+
+def payment_method_cell(method: str, funding_organization_name: str | None) -> str:
+    label = method_label(method)
+    return f"{label} · {funding_organization_name}" if funding_organization_name else label
