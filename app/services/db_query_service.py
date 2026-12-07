@@ -1,23 +1,22 @@
-"""Raw-SQL execution against any tenant DB. Risky by design (Path F).
+"""Preview arbitrary SQL without executing it; run only fixed read-only diagnostics."""
 
-Mitigations:
-- ``dry_run=True`` mode returns warnings without executing — agents and
-  humans should always preview first.
-- Heuristic warnings flag DROP / TRUNCATE / DELETE-without-WHERE.
-- Multi-statement queries are rejected at the schema layer.
-- Result rows truncated to ``limit`` to bound memory.
-- Every execution is audit-logged via the dispatching router.
-"""
-
+import logging
 import re
 import time
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Final
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql.elements import TextClause
 
-from app.core.database import tenant_database_url
+from app.core.config import settings
+from app.core.database import SYSTEM_DATABASES, tenant_database_url
+from app.core.exceptions import PermissionDeniedError
+from app.core.log_safety import log_safe
 from app.services.tenants._engine import short_lived_engine
+
+logger = logging.getLogger("klassci.audit")
 
 _DANGER_PATTERNS = [
     (re.compile(r"\bDROP[ \t]+(TABLE|DATABASE|INDEX|VIEW)\b", re.IGNORECASE), "DROP_STATEMENT"),
@@ -29,14 +28,27 @@ _DANGER_PATTERNS = [
 # Use bounded fixed-width whitespace classes (no `\s+\s*` overlap) to avoid
 # polynomial backtracking on adversarial SQL inputs.
 _WHERE_LESS_DELETE = re.compile(r"\bDELETE[ \t]+FROM[ \t]+\w+[ \t]*(?:;|$)", re.IGNORECASE)
-_WHERE_LESS_UPDATE = re.compile(r"\bUPDATE[ \t]+\w+[ \t]+SET[ \t]+[^;]+?(?:;|$)", re.IGNORECASE)
+_UPDATE_HEADER = re.compile(r"\bUPDATE[ \t]+\w+[ \t]+SET\b", re.IGNORECASE)
+
+
+def _update_without_where(sql: str) -> bool:
+    # Preserve the existing heuristic (not a SQL parser). Inspect only the
+    # header and the next two characters, never backtrack over the SET body.
+    if "WHERE" in sql.upper():
+        return False
+    for match in _UPDATE_HEADER.finditer(sql):
+        end = match.end()
+        if end + 1 < len(sql) and sql[end] in " \t" and sql[end + 1] != ";":
+            return True
+    return False
+
 
 # Écrire le nom d'un élève sans écrire sa clé de recherche le rend introuvable.
 #
 # `students.last_name_key` et `first_name_key` portent la forme comparable du
 # nom, celle qu'interroge la détection de doublon. Le modèle les maintient à
-# chaque écriture ORM — mais cette console écrit en SQL brut, donc hors du
-# modèle, et c'est le seul chemin du dépôt qui contourne ce validateur. Un
+# chaque écriture ORM. L'aperçu avertit si une correction SQL envisagée
+# hors de l'application contourne ce validateur. Un
 # `UPDATE students SET last_name = ...` laisse la clé sur l'ancienne
 # orthographe : l'élève devient invisible à la détection, donc recréable en
 # double, avec une seconde ardoise que personne ne rapprochera de la première.
@@ -141,7 +153,7 @@ def analyse_sql(sql: str) -> list[dict[str, str]]:
                 "severity": "danger",
             }
         )
-    if _WHERE_LESS_UPDATE.search(sql) and "WHERE" not in sql.upper():
+    if _update_without_where(sql):
         warnings.append(
             {
                 "code": "UPDATE_WITHOUT_WHERE",
@@ -167,45 +179,76 @@ def analyse_sql(sql: str) -> list[dict[str, str]]:
     return warnings
 
 
+#: Requête normalisée -> SQL constant de confiance. Seule voie vers le moteur :
+#: le texte saisi sert de clé de recherche et n'est jamais exécuté.
+_APPROVED_DIAGNOSTICS: Final[Mapping[str, str]] = {
+    "SELECT 1": "SELECT 1",
+    "SELECT COUNT(*) FROM STUDENTS": "SELECT COUNT(*) FROM students",
+    "SELECT COUNT(*) FROM ENROLLMENTS": "SELECT COUNT(*) FROM enrollments",
+    "SELECT COUNT(*) FROM PAYMENTS": "SELECT COUNT(*) FROM payments",
+}
+
+
+def approved_diagnostic(sql: str) -> TextClause | None:
+    """Le diagnostic approuvé correspondant à ce SQL, ou None.
+
+    Correspondance exacte après normalisation des espaces et de la casse.
+    Aucun identifiant ni littéral saisi n'est recopié dans la requête.
+    """
+    constant = _APPROVED_DIAGNOSTICS.get(" ".join(sql.strip().split()).upper())
+    return None if constant is None else text(constant)
+
+
+def _authorise(tenant_slug: str, sql: str, limit: int) -> TextClause:
+    """Porte unique d'exécution : tout refus lève avant l'ouverture d'une connexion."""
+    from app.core.slug import validate_tenant_slug
+
+    validate_tenant_slug(tenant_slug)
+    if tenant_slug in SYSTEM_DATABASES:
+        raise PermissionDeniedError("System database is not a tenant")
+    if not settings.DB_DIAGNOSTICS_ENABLED:
+        raise PermissionDeniedError("DB diagnostics are disabled")
+    statement = approved_diagnostic(sql)
+    if statement is None:
+        raise PermissionDeniedError("Only approved read-only diagnostics can be executed")
+    if not 1 <= limit <= 10_000:
+        raise ValueError("Invalid diagnostic row limit")
+    return statement
+
+
 async def execute_sql(
     tenant_slug: str,
     sql: str,
     *,
     limit: int,
+    actor_id: int,
 ) -> dict[str, Any]:
-    from app.core.slug import validate_tenant_slug
-
-    validate_tenant_slug(tenant_slug)
+    statement = _authorise(tenant_slug, sql, limit)
+    logger.warning(
+        "DB DIAGNOSTIC user_id=%s tenant=%s operation=%s",
+        actor_id,
+        log_safe(tenant_slug),
+        statement.text,
+    )
     start = time.perf_counter()
     async with short_lived_engine(tenant_database_url(tenant_slug), pool_pre_ping=True) as engine:
-        async with engine.begin() as conn:
+        async with engine.connect() as conn:
             try:
-                result = await conn.execute(text(sql))
+                result = await conn.execute(statement)
             except SQLAlchemyError as exc:
-                raise RuntimeError(f"SQL error: {exc.__class__.__name__}: {exc}") from exc
+                raise RuntimeError("DB diagnostic failed") from exc
 
             elapsed_ms = (time.perf_counter() - start) * 1000
-
-            if result.returns_rows:
-                fetched = result.fetchmany(limit + 1)
-                truncated = len(fetched) > limit
-                rows = fetched[:limit]
-                columns = list(result.keys())
-                serialised = [[_serialise(v) for v in row] for row in rows]
-                return {
-                    "rowcount": len(rows),
-                    "columns": columns,
-                    "rows": serialised,
-                    "elapsed_ms": elapsed_ms,
-                    "truncated": truncated,
-                }
-
+            fetched = result.fetchmany(limit + 1)
+            truncated = len(fetched) > limit
+            rows = fetched[:limit]
+            columns = list(result.keys())
             return {
-                "rowcount": result.rowcount,
-                "columns": [],
-                "rows": [],
+                "rowcount": len(rows),
+                "columns": columns,
+                "rows": [[_serialise(v) for v in row] for row in rows],
                 "elapsed_ms": elapsed_ms,
-                "truncated": False,
+                "truncated": truncated,
             }
 
 

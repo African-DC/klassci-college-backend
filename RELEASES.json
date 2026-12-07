@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-07T16:02:19Z",
+  "generated_at": "2026-12-07T16:21:36Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -3155,6 +3155,14 @@
           }
         ],
         "Security": [
+          {
+            "text": "Console SQL : aperçu libre réservé à la plateforme ; seuls des diagnostics prédéfinis en lecture seule peuvent être activés",
+            "audience": [
+              "super-admin",
+              "devops"
+            ],
+            "pull_request": null
+          },
           {
             "text": "Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.",
             "audience": [],
