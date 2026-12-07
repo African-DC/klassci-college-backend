@@ -23,7 +23,7 @@ from app.services.exports._workbook_branding import (
     write_header,
 )
 from app.services.payments.journal_data import PaymentsJournal
-from app.services.payments.journal_labels import fee_cell
+from app.services.payments.journal_labels import fee_cell, payment_method_cell
 from app.services.pdf.theme import method_label, status_label
 
 # Le séparateur de milliers est rendu par le tableur selon la locale du
@@ -88,7 +88,12 @@ def _write_detail(ws: Worksheet, journal: PaymentsJournal, school: dict[str, Any
         # réparti tiennent sur une seule ligne écrasée : le tableur ne coupe
         # pas de lui-même sur un retour à la ligne.
         frais.alignment = Alignment(wrap_text=True, vertical="top")
-        ws.cell(row=row, column=7, value=method_label(line.method))
+        moyen = ws.cell(
+            row=row,
+            column=7,
+            value=payment_method_cell(line.method, line.funding_organization_name),
+        )
+        moyen.alignment = Alignment(wrap_text=True, vertical="top")
         ws.cell(row=row, column=8, value=line.reference or "—")
         ws.cell(row=row, column=9, value=line.cashier)
         ws.cell(row=row, column=10, value=status_label(line.status))
@@ -170,6 +175,17 @@ def _write_summary(ws: Worksheet, journal: PaymentsJournal, school: dict[str, An
         labeller=str,
         school=school,
     )
+
+    if journal.by_funding_organization:
+        row = _write_group(
+            ws,
+            start_row=row,
+            title="Par organisme financeur (versements validés)",
+            key_header="Organisme financeur",
+            groups=journal.by_funding_organization,
+            labeller=str,
+            school=school,
+        )
 
     ws.cell(row=row, column=1, value="Décompte par état").font = Font(size=11, bold=True)
     header_row = row + 1

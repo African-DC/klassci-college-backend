@@ -11,15 +11,21 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessValidationError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.repositories import payment_repository as repo
 from app.schemas.payment import EnrollmentPaymentCreate, PaymentResponse
 from app.services.payments._response import payment_to_response
 from app.services.payments._state import logger
+from app.services.payments.institutional import request_hash
 from app.services.payments.remaining import remaining_cash
 
 
 async def versement_deja_ecrit(
-    db: AsyncSession, enrollment_id: int, data: EnrollmentPaymentCreate
+    db: AsyncSession,
+    enrollment_id: int,
+    data: EnrollmentPaymentCreate,
+    *,
+    actor_id: int | None = None,
 ) -> PaymentResponse | None:
     """Le versement déjà écrit sous cette clé d'envoi, s'il existe.
 
@@ -40,6 +46,13 @@ async def versement_deja_ecrit(
         raise BusinessValidationError(
             "Cet envoi a déjà servi pour un autre versement. Rechargez la page avant de réessayer."
         )
+    if INSTITUTIONAL_FUNDING in (deja.method, data.method):
+        if (
+            actor_id is None
+            or deja.method != data.method
+            or deja.funding_request_hash != request_hash(enrollment_id, actor_id, data)
+        ):
+            raise BusinessValidationError("Cette clé désigne une autre prise en charge.")
     logger.info("Versement %d rendu tel quel : renvoi de la meme cle d'envoi", payment_id)
     return avec_reste(payment_to_response(deja), await remaining_cash(db, enrollment_id))
 

@@ -69,6 +69,7 @@ from app.models.fee import (  # noqa: F401
     PaymentStatus,
 )
 from app.models.fee_discount import EnrollmentFeeDiscount  # noqa: F401
+from app.models.funding import FundingCategory, FundingOrganization  # noqa: F401
 
 # Notes et bulletins
 from app.models.grade import (  # noqa: F401
