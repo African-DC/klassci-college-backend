@@ -765,6 +765,7 @@ async def cancel_payment(
         reason=data.reason,
         cancelled_by=current_user.user_id,
         may_cancel_any=may_cancel_any,
+        actor=current_user,
     )
 
 
@@ -798,6 +799,7 @@ async def reallocate_payment(
         reason=data.reason,
         reallocated_by=current_user.user_id,
         may_reallocate_any=may_reallocate_any,
+        actor=current_user,
     )
 
 

@@ -16,8 +16,11 @@ aurait fini par diverger.
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BusinessValidationError
+from app.core.dependencies import TokenData
+from app.core.exceptions import BusinessValidationError, PermissionDeniedError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.models.fee import Payment
+from app.services import funding_policy
 
 #: La longueur minimale d'un motif, une fois les espaces réduits.
 #: L'écran mesure la même chose, sur la même chaîne normalisée.
@@ -41,6 +44,51 @@ def motif_valide(motif: str) -> str:
             "le bordereau de caisse et dans le journal."
         )
     return propre[:MOTIF_MAXIMUM]
+
+
+def _validee_par_un_controleur(payment: Payment) -> bool:
+    """Une prise en charge que la validation a franchie.
+
+    La validation écrit les deux colonnes ensemble ; il suffit qu'une seule soit
+    posée pour que la correction passe par le contrôleur.
+    """
+    return payment.method == INSTITUTIONAL_FUNDING and (
+        payment.funding_validated_by is not None or payment.funding_validated_at is not None
+    )
+
+
+async def ensure_may_correct(
+    db: AsyncSession,
+    payment: Payment,
+    *,
+    actor_id: int,
+    actor: TokenData | None,
+    geste: str,
+    may_any: bool,
+) -> None:
+    """Qui peut annuler ou réimputer ce versement : une seule règle pour les deux gestes.
+
+    Une prise en charge validée ne se défait pas par celui qui l'a saisie. La
+    décision du contrôleur ne se corrige que par quelqu'un qui passerait la même
+    porte que la validation (`funding_policy.ensure_checker`). Cela vaut aussi
+    pour le détenteur du droit « corriger tout » lorsqu'il est lui-même le
+    créateur : sa dérogation ne couvre pas sa propre prise en charge.
+
+    Sans validation (politique désactivée), c'est la règle caissier qui
+    s'applique, inchangée. Sans `actor`, la correction d'une prise en charge
+    validée est refusée : elle ne peut pas être contrôlée.
+
+    Le verrou de réglage est pris ici, après le versement et avant les frais,
+    dans le même ordre que la validation.
+    """
+    if _validee_par_un_controleur(payment):
+        if actor is None:
+            raise PermissionDeniedError("funding:validate")
+        policy = await funding_policy.get_settings(db, lock=True)
+        await funding_policy.ensure_checker(db, actor, payment.received_by, policy)
+        return
+    if not may_any:
+        await ensure_cashier_may_correct(db, payment, actor_id, geste=geste)
 
 
 async def ensure_cashier_may_correct(

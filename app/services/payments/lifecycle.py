@@ -22,7 +22,7 @@ from app.repositories import payment_repository as repo
 from app.schemas.payment import PaymentResponse
 from app.services import funding_policy
 from app.services.payments._allocation import recompute_fee_status
-from app.services.payments._correction import ensure_cashier_may_correct, motif_valide
+from app.services.payments._correction import ensure_may_correct, motif_valide
 from app.services.payments._notification import dispatch_payment_notification
 from app.services.payments._response import payment_to_response
 from app.services.payments._state import VALID_TRANSITIONS, status_value
@@ -109,7 +109,12 @@ async def validate_payment(
             new_values={
                 "status": payment.status,
                 **(
-                    {"funding_validation_reason": payment.funding_validation_reason}
+                    {
+                        "funding_decision": "validated",
+                        "funding_validation_reason": payment.funding_validation_reason,
+                        # Le créateur qui valide lui-même : seule la dérogation le permet.
+                        "funding_self_validation": payment.received_by == validated_by,
+                    }
                     if institutional
                     else {}
                 ),
@@ -134,6 +139,7 @@ async def cancel_payment(
     cancelled_by: int,
     may_cancel_any: bool,
     funding_actor: TokenData | None = None,
+    actor: TokenData | None = None,
 ) -> PaymentResponse:
     """Contre-passe un versement : il reste, marqué annulé, avec sa raison.
 
@@ -190,8 +196,15 @@ async def cancel_payment(
             await funding_policy.ensure_checker(db, funding_actor, payment.received_by, policy)
         elif payment.method == INSTITUTIONAL_FUNDING and current == PaymentStatus.PENDING.value:
             raise PermissionDeniedError("funding:validate")
-        elif not may_cancel_any:
-            await ensure_cashier_may_correct(db, payment, cancelled_by, geste="annulé")
+        else:
+            await ensure_may_correct(
+                db,
+                payment,
+                actor_id=cancelled_by,
+                actor=actor,
+                geste="annulé",
+                may_any=may_cancel_any,
+            )
 
         # Snapshot des allocations pour l'audit avant la transition
         allocations_snapshot = [
@@ -228,6 +241,12 @@ async def cancel_payment(
                 "cancellation_reason": motif,
                 "cancelled_allocations": allocations_snapshot,
                 "recomputed_fee_ids": affected_fee_ids,
+                # Un refus du contrôleur est un rejet, distinct d'une annulation.
+                **(
+                    {"funding_decision": ("rejected" if funding_actor is not None else "cancelled")}
+                    if payment.method == INSTITUTIONAL_FUNDING
+                    else {}
+                ),
             },
         )
 

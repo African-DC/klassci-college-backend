@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditAction, audit_log
+from app.core.dependencies import TokenData
 from app.core.exceptions import BusinessValidationError, ConflictError, NotFoundError
 from app.models.fee import Payment, PaymentAllocation, PaymentStatus, cash_remaining
 from app.repositories import payment_repository as repo
@@ -35,7 +36,7 @@ from app.services.payments._allocation import (
     _pourquoi_rien_a_recevoir,
     recompute_fee_status,
 )
-from app.services.payments._correction import ensure_cashier_may_correct, motif_valide
+from app.services.payments._correction import ensure_may_correct, motif_valide
 from app.services.payments._response import payment_to_response
 
 
@@ -49,6 +50,7 @@ async def reallocate_payment(
     reason: str,
     reallocated_by: int,
     may_reallocate_any: bool,
+    actor: TokenData | None = None,
 ) -> PaymentResponse:
     """Déplace `amount` de l'imputation sur `from_fee_id` vers `to_fee_id`.
 
@@ -86,8 +88,14 @@ async def reallocate_payment(
                 "annulé se corrige en l'annulant puis en le ressaisissant."
             )
 
-        if not may_reallocate_any:
-            await ensure_cashier_may_correct(db, payment, reallocated_by, geste="réimputé")
+        await ensure_may_correct(
+            db,
+            payment,
+            actor_id=reallocated_by,
+            actor=actor,
+            geste="réimputé",
+            may_any=may_reallocate_any,
+        )
 
         depart = _allocation_sur(payment, from_fee_id)
         if depart is None:
