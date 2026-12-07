@@ -270,7 +270,9 @@ def test_db_query_non_platform_session_is_denied(monkeypatch) -> None:
     monkeypatch.setattr(settings, "RAW_SQL_EXECUTION_ENABLED", True)
     _override()
     app.dependency_overrides[get_current_user] = lambda: TokenData(
-        user_id=1, tenant_id="other-school", email="operator@example.com",
+        user_id=1,
+        tenant_id="other-school",
+        email="operator@example.com",
     )
     try:
         with patch("app.routers.super_admin.db_query.execute_sql") as mock_exec:

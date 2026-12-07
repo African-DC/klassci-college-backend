@@ -1,4 +1,5 @@
 """Regression coverage for tenant DDL and raw SQL console controls."""
+
 import time
 from unittest.mock import patch
 
@@ -15,8 +16,7 @@ from app.services.tenants.provisioning import CreateTenantSchema, create_tenant_
 def test_schema_ddl_uses_quoted_identifier_and_fixed_encoding() -> None:
     sql = str(CreateTenantSchema("school-test").compile(dialect=dialect()))
     assert sql == (
-        "CREATE SCHEMA IF NOT EXISTS `school-test` "
-        "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+        "CREATE SCHEMA IF NOT EXISTS `school-test` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
     )
 
 
@@ -29,13 +29,16 @@ async def test_invalid_schema_rejected_before_connection(slug: str) -> None:
         engine.assert_not_called()
 
 
-@pytest.mark.parametrize("sql,expected", [
-    ("UPDATE students SET city = 'X'", True),
-    ("UPDATE students SET city = 'X';", True),
-    ("UPDATE students SET city = 'X' WHERE id = 1", False),
-    ("SELECT 1", False),
-    ("UPDATE students SET", False),
-])
+@pytest.mark.parametrize(
+    "sql,expected",
+    [
+        ("UPDATE students SET city = 'X'", True),
+        ("UPDATE students SET city = 'X';", True),
+        ("UPDATE students SET city = 'X' WHERE id = 1", False),
+        ("SELECT 1", False),
+        ("UPDATE students SET", False),
+    ],
+)
 def test_update_warning_regression(sql: str, expected: bool) -> None:
     assert _update_without_where(sql) is expected
 

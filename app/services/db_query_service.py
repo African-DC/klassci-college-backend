@@ -45,6 +45,7 @@ def _update_without_where(sql: str) -> bool:
             return True
     return False
 
+
 # Écrire le nom d'un élève sans écrire sa clé de recherche le rend introuvable.
 #
 # `students.last_name_key` et `first_name_key` portent la forme comparable du
