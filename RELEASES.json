@@ -3131,6 +3131,18 @@
         ],
         "Security": [
           {
+            "text": "Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.",
+            "audience": [],
+            "pull_request": null
+          },
+          {
+            "text": "Envois publics de documents et photos : la limite de quatre transferts simultanés est conservée avec un ou deux processus API",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Quatre dépendances montées pour corriger 25 alertes de sécurité, dont deux de sévérité haute sur le traitement des formulaires et sur les jetons de session",
             "audience": [],
             "pull_request": null
