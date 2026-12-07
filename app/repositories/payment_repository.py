@@ -78,8 +78,18 @@ async def get_payment_by_id(
     """Retourne un paiement par ID avec toutes les relations consommées.
 
     Inclut maintenant `allocations` (avec category) + `enrollment.student.user`.
+
+    `populate_existing` : les services relisent ici ce qu'ils viennent d'ecrire,
+    et la session garde ses objets apres le commit. Sans lui, une reimputation
+    rendait l'ancienne repartition, ou une erreur 500, alors que l'argent avait
+    bien ete deplace.
     """
-    stmt = select(Payment).where(Payment.id == payment_id).options(*_payment_full_options())
+    stmt = (
+        select(Payment)
+        .where(Payment.id == payment_id)
+        .options(*_payment_full_options())
+        .execution_options(populate_existing=True)
+    )
     if received_by is not None:
         stmt = stmt.where(Payment.received_by == received_by)
     result = await db.execute(stmt)

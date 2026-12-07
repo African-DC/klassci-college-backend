@@ -23,6 +23,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Fixed
 - Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut *(comptable, direction, administration)* (#584)
+- Réimputation d'un versement : l'écran affiche aussitôt la nouvelle répartition, et n'annonce plus une erreur alors que le déplacement a été enregistré *(caissier, comptable)* (#584)
 - Caisse : une prise en charge en attente de validation n'entre plus dans le total encaissé de la journée *(caissier, comptable)* (#584)
 - Bandeau des versements filtré sur une catégorie de frais : il n'additionne plus que la part encaissée sur cette catégorie *(comptable, direction)* (#584)
 - Inscriptions : les pastilles Affectation comptent et filtrent toutes les inscriptions de la sélection, pas seulement celles déjà affichées *(administration, direction)*

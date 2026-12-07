@@ -25,7 +25,7 @@ from app.models.user import Student, User
 from app.repositories.payment_filters import PaymentFilters
 from app.schemas.payment import EnrollmentPaymentCreate
 from app.services import enrollment_validation, fees_paid
-from app.services.payments import lifecycle, recording
+from app.services.payments import lifecycle, reallocation, recording
 from app.services.payments.funding_summary import funding_summary
 from app.services.payments.remaining import remaining_cash
 
@@ -240,6 +240,86 @@ async def test_institutional_lifecycle_real_mysql(monkeypatch: pytest.MonkeyPatc
                     assert await fees_paid.paid_by_enrollment(db, enrollment_id) == {}
                     stored = await db.get(Payment, payment.id)
                     assert stored is not None and stored.funding_organization_id == org_id
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_reallocation_answers_with_what_it_wrote() -> None:
+    """Aller puis retour : la réponse dit la nouvelle répartition, sans erreur."""
+    engine = create_async_engine(make_url(URL))
+    tag = f"move-{uuid4().hex}"
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(
+                    bind=connection,
+                    expire_on_commit=False,
+                    join_transaction_mode="create_savepoint",
+                ) as db:
+                    actor = await _actor(db, tag, {"payments:create"})
+                    enrollment_id, fee_id = await _enrollment(db, tag)
+                    enrollment = await db.get(Enrollment, enrollment_id)
+                    assert enrollment is not None
+                    category = await _add(db, FeeCategory(name=tag + "-2"))
+                    variant = await _add(
+                        db,
+                        FeeVariant(
+                            fee_category_id=category.id,
+                            academic_year_id=enrollment.academic_year_id,
+                            amount=50000,
+                        ),
+                    )
+                    other = await _add(
+                        db,
+                        EnrollmentFee(
+                            enrollment_id=enrollment_id,
+                            fee_variant_id=variant.id,
+                            fee_category_id=category.id,
+                            amount=50000,
+                        ),
+                    )
+                    payment = await _add(
+                        db,
+                        Payment(
+                            enrollment_id=enrollment_id,
+                            amount=30000,
+                            method="cash",
+                            status="completed",
+                            received_by=actor.user_id,
+                        ),
+                    )
+                    await _add(
+                        db,
+                        PaymentAllocation(
+                            payment_id=payment.id, enrollment_fee_id=fee_id, amount=30000
+                        ),
+                    )
+                    await db.commit()
+
+                    async def move(source: int, target: int) -> dict[int, Decimal]:
+                        answer = await reallocation.reallocate_payment(
+                            db,
+                            payment.id,
+                            from_fee_id=source,
+                            to_fee_id=target,
+                            amount=Decimal("5000"),
+                            reason="Versement imputé sur le mauvais frais",
+                            reallocated_by=actor.user_id,
+                            may_reallocate_any=True,
+                        )
+                        return {
+                            a.enrollment_fee_id: Decimal(str(a.amount)) for a in answer.allocations
+                        }
+
+                    assert await move(fee_id, other.id) == {
+                        fee_id: Decimal("25000"),
+                        other.id: Decimal("5000"),
+                    }
+                    assert await move(other.id, fee_id) == {fee_id: Decimal("30000")}
             finally:
                 await transaction.rollback()
     finally:
