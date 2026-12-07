@@ -15,7 +15,9 @@ def db_group() -> None:
 @db_group.command("query")
 @click.argument("sql")
 @click.option("--tenant", "tenant_slug", required=True, help="Target tenant DB.")
-@click.option("--execute", is_flag=True, help="Run an approved read-only diagnostic (default = preview).")
+@click.option(
+    "--execute", is_flag=True, help="Run an approved read-only diagnostic (default = preview)."
+)
 @click.option("--limit", default=1000, type=click.IntRange(1, 10_000), show_default=True)
 @click.option("--yes", is_flag=True, help="Skip the confirmation prompt when --execute is on.")
 @click.pass_context
