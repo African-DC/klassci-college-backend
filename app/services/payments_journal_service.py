@@ -117,6 +117,16 @@ def _to_line(payment: Payment) -> JournalLine:
         amount=payment.amount,
         status=enum_value(payment.status) or "",
         cashier=cashier_label(getattr(payment, "received_by_user", None)),
+        funding_organization_id=(
+            getattr(payment, "funding_organization_id", None)
+            if payment.method == "institutional_funding"
+            else None
+        ),
+        funding_organization_name=(
+            getattr(payment, "funding_organization_name", None)
+            if payment.method == "institutional_funding"
+            else None
+        ),
     )
 
 
@@ -140,6 +150,25 @@ def _group(pairs: list[tuple[str, Decimal]], order: list[str] | None = None) -> 
         totals[key] = totals.get(key, Decimal("0")) + amount
     keys = order if order is not None else sorted(totals)
     return [GroupTotal(key=k, count=counts[k], total=totals[k]) for k in keys]
+
+
+def _funding_groups(lines: list[JournalLine]) -> list[GroupTotal]:
+    """Une identité stable par financeur, même si son nom a changé."""
+    labels: dict[int | None, str] = {}
+    totals: dict[int | None, Decimal] = {}
+    counts: dict[int | None, int] = {}
+    for line in sorted(lines, key=lambda row: (row.created_at, row.id)):
+        if line.method != "institutional_funding":
+            continue
+        key = line.funding_organization_id
+        name = line.funding_organization_name or "Financeur non renseigné"
+        labels[key] = f"{name} (n° {key})" if key is not None else name
+        totals[key] = totals.get(key, Decimal("0")) + line.amount
+        counts[key] = counts.get(key, 0) + 1
+    return [
+        GroupTotal(key=labels[key], count=counts[key], total=totals[key])
+        for key in sorted(totals, key=lambda item: (labels[item].casefold(), item or 0))
+    ]
 
 
 def build_journal(
@@ -173,6 +202,7 @@ def build_journal(
         lines=lines,
         by_method=par_moyen,
         by_cashier=par_caissier,
+        by_funding_organization=_funding_groups(encaisses),
         total_encaisse=total_encaisse,
         counts_by_status=counts_by_status,
         period_label=period_label,
@@ -206,7 +236,11 @@ async def load_journal(
     return build_journal(
         payments,
         period_label=describe_period(filters.date_from, filters.date_to),
-        filters_label=describe_filters(status=filters.status, method=filters.method),
+        filters_label=describe_filters(
+            status=filters.status,
+            method=filters.method,
+            funding_organization_id=filters.funding_organization_id,
+        ),
         scope_label=describe_scope(restricted=restricted, cashier_name=cashier_name(porteur)),
         school=school,
         total_found=total_found,

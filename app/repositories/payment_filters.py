@@ -51,6 +51,7 @@ class PaymentFilters:
     # Strict financial scope: require a linked enrollment of the requested year.
     # Legacy annual clients retain orphan-date fallback when this is False.
     linked_year_only: bool = False
+    funding_organization_id: int | None = None
 
 
 def apply_payment_filters[S: Select](stmt: S, filters: PaymentFilters) -> S:
@@ -61,6 +62,11 @@ def apply_payment_filters[S: Select](stmt: S, filters: PaymentFilters) -> S:
         stmt = stmt.where(Payment.status == filters.status)
     if filters.method is not None:
         stmt = stmt.where(Payment.method == filters.method)
+    if filters.funding_organization_id is not None:
+        stmt = stmt.where(
+            Payment.method == "institutional_funding",
+            Payment.funding_organization_id == filters.funding_organization_id,
+        )
     if filters.enrollment_id is not None:
         stmt = stmt.where(Payment.enrollment_id == filters.enrollment_id)
     if filters.enrollment_fee_id is not None:
@@ -95,6 +101,8 @@ def apply_payment_filters[S: Select](stmt: S, filters: PaymentFilters) -> S:
                 Payment.student_name_snapshot.ilike(motif),
                 Payment.student_matricule_snapshot.ilike(motif),
                 Payment.reference.ilike(motif),
+                Payment.funding_organization_name.ilike(motif),
+                Payment.funding_category_name.ilike(motif),
                 Payment.enrollment_id.in_(
                     select(Enrollment.id)
                     .join(Student, Enrollment.student_id == Student.id)

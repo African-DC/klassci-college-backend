@@ -115,7 +115,7 @@ class Caisse:
             self.verrous.append(lock)
             return self.tous
 
-        async def _deja_verse(_db: object, _id: int) -> dict[int, Decimal]:
+        async def _deja_verse(_db: object, _fee_ids: list[int]) -> dict[int, Decimal]:
             return dict(self.verse_avant)
 
         async def _create_payment(_db: object, **_kwargs: object) -> object:
@@ -126,13 +126,6 @@ class Caisse:
         ) -> object:
             self.ecrites.append((enrollment_fee_id, amount))
             return MagicMock(id=payment_id)
-
-        async def _apres(_db: object, fees: list[EnrollmentFee]) -> dict[int, Decimal]:
-            return {
-                frais.id: self.verse_avant.get(frais.id, Decimal("0"))
-                + sum((part for fee_id, part in self.ecrites if fee_id == frais.id), Decimal("0"))
-                for frais in fees
-            }
 
         async def _audit(_db: object, **kwargs: Any) -> None:
             self.audit = kwargs.get("new_values") or {}
@@ -145,8 +138,7 @@ class Caisse:
         monkeypatch.setattr(recording.repo, "create_payment", _create_payment)
         monkeypatch.setattr(recording.repo, "create_allocation", _create_allocation)
         monkeypatch.setattr(recording.repo, "get_payment_with_allocations", _relu)
-        monkeypatch.setattr(recording.fees_paid, "paid_by_enrollment", _deja_verse)
-        monkeypatch.setattr(recording, "paid_for_fees", _apres)
+        monkeypatch.setattr(recording.repo, "completed_amounts_for_locked_fees", _deja_verse)
         monkeypatch.setattr(recording, "audit_log", _audit)
         monkeypatch.setattr(recording, "dispatch_payment_notification", AsyncMock())
         monkeypatch.setattr(recording, "payment_to_response", lambda payment: payment)
