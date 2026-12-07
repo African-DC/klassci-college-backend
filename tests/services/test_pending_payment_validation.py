@@ -9,9 +9,7 @@ from app.models.fee import EnrollmentFee, Payment, PaymentAllocation
 from app.services.payments.pending_validation import check_pending_allocation
 
 
-def fee(
-    identifier: int = 1, *, status: str = "pending", enrollment_id: int = 10
-) -> EnrollmentFee:
+def fee(identifier: int = 1, *, status: str = "pending", enrollment_id: int = 10) -> EnrollmentFee:
     return EnrollmentFee(
         id=identifier,
         enrollment_id=enrollment_id,
@@ -38,9 +36,7 @@ def test_pending_payment_preserves_its_allocation() -> None:
 
 def test_other_payment_has_consumed_the_balance() -> None:
     with pytest.raises(BusinessValidationError):
-        check_pending_allocation(
-            pending(), [fee(status="partial"), fee(2)], {1: Decimal("50000")}
-        )
+        check_pending_allocation(pending(), [fee(status="partial"), fee(2)], {1: Decimal("50000")})
 
 
 @pytest.mark.parametrize("status", ["paid", "waived", "in_kind"])
