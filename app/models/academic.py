@@ -326,6 +326,9 @@ class SchoolSettings(Base, TimestampMixin):
     # (cash, mobile_money, bank_transfer, cheque). NULL = tous acceptes, ce qui
     # preserve le comportement des etablissements deja en service.
     enabled_payment_methods: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    funding_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     funding_validation_required: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="1"
     )

@@ -23,6 +23,10 @@ PERMISSIONS = (
 
 
 def upgrade() -> None:
+    op.add_column(
+        "school_settings",
+        sa.Column("funding_enabled", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
     op.execute(
         "ALTER TABLE payments MODIFY COLUMN method "
         "ENUM('cash','wave','mtn_momo','orange_money','moov_money','bank_transfer',"
@@ -58,6 +62,7 @@ def downgrade() -> None:
         op.drop_column("payments", col)
     op.drop_column("school_settings", "funding_allow_self_validation")
     op.drop_column("school_settings", "funding_validation_required")
+    op.drop_column("school_settings", "funding_enabled")
     op.drop_column("payments", "funding_validation_reason")
     op.drop_column("payments", "funding_request_hash")
     op.execute(

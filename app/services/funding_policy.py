@@ -11,10 +11,17 @@ from app.schemas.funding_policy import FundingPolicy
 from app.services import admin_service
 
 
-async def get_settings(db: AsyncSession) -> FundingPolicy:
-    row = (await db.execute(select(SchoolSettings).limit(1))).scalar_one_or_none()
+async def get_settings(db: AsyncSession, *, lock: bool = False) -> FundingPolicy:
+    stmt = select(SchoolSettings).limit(1)
+    if lock:
+        stmt = stmt.with_for_update(read=True).execution_options(populate_existing=True)
+    row = (await db.execute(stmt)).scalar_one_or_none()
     if row is None:
-        return FundingPolicy(funding_validation_required=True, funding_allow_self_validation=False)
+        return FundingPolicy(
+            funding_enabled=False,
+            funding_validation_required=True,
+            funding_allow_self_validation=False,
+        )
     return FundingPolicy.model_validate(row)
 
 

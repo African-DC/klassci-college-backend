@@ -16,13 +16,15 @@ ACTOR = TokenData(user_id=7, tenant_id="local", email="direction@college.ci")
 
 def policy(allow_self: bool = False) -> FundingPolicy:
     return FundingPolicy(
-        funding_validation_required=True, funding_allow_self_validation=allow_self
+        funding_enabled=True, funding_validation_required=True, funding_allow_self_validation=allow_self
     )
 
 
 def test_inconsistent_policy_is_refused() -> None:
     with pytest.raises(ValidationError):
-        FundingPolicy(funding_validation_required=False, funding_allow_self_validation=True)
+        FundingPolicy(
+            funding_enabled=True, funding_validation_required=False, funding_allow_self_validation=True
+        )
 
 
 def test_sensitive_permissions_are_not_granted_by_default() -> None:
