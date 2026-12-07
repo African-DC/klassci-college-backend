@@ -77,6 +77,7 @@ class PaymentResponse(BaseModel):
     status: str
     reference: str | None
     created_at: datetime
+    funding_organization_name: str | None = None
 
 
 class EnrollmentFeeResponse(BaseModel):
@@ -90,6 +91,7 @@ class EnrollmentFeeResponse(BaseModel):
     amount: Decimal
     status: str
     payments: list[PaymentResponse]
+    paid_amount: Decimal | None = None
 
 
 class StudentFeesResponse(BaseModel):
