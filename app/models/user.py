@@ -12,6 +12,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     String,
     UniqueConstraint,
 )
@@ -136,8 +137,8 @@ class TeacherProfile(Base, TimestampMixin, ArchivableMixin):
         unique=True,
         index=True,
     )
-    first_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    last_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    first_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    last_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     speciality: Mapped[str | None] = mapped_column(String(150), nullable=True)
     # Reclames par la synthese DRENA. `None` tant que l'ecole ne les a pas
     # saisis : on ne devine ni le sexe ni le contrat de quelqu'un.
@@ -170,6 +171,12 @@ class Student(Base, TimestampMixin, ArchivableMixin):
     """Profil élève — peut ou non avoir un compte User."""
 
     __tablename__ = "students"
+    __table_args__ = (
+        Index("ix_students_spotlight_last", "archived_at", "last_name_key", "first_name_key", "id"),
+        Index(
+            "ix_students_spotlight_first", "archived_at", "first_name_key", "last_name_key", "id"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int | None] = mapped_column(
@@ -275,8 +282,8 @@ class Parent(Base, TimestampMixin, ArchivableMixin):
     user_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    first_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    last_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    first_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    last_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)

@@ -130,6 +130,30 @@ async def list_enrollments(
     return list(rows), total
 
 
+async def count_current_review_enrollments(
+    db: AsyncSession, *, academic_year_id: int | None = None
+) -> int | None:
+    """Active dossiers in the existing review cohort, not all validable payments.
+
+    An absent or ambiguous current year is unknown, never an invented zero.
+    """
+    # A caller may supply the unique current year already resolved in this request.
+    if academic_year_id is None:
+        year_stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(2)
+        years = (await db.execute(year_stmt)).scalars().all()
+        if len(years) != 1:
+            return None
+        academic_year_id = years[0]
+    stmt = _filtered(
+        select(func.count(Enrollment.id))
+        .join(Student, Student.id == Enrollment.student_id)
+        .where(Enrollment.archived_at.is_(None), Student.archived_at.is_(None)),
+        status="a_valider",
+        academic_year_id=academic_year_id,
+    )
+    return int((await db.execute(stmt)).scalar_one())
+
+
 async def assignment_counts(
     db: AsyncSession,
     *,

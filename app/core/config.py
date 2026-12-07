@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_NAME: str = "KLASSCI Collège API"
     DEBUG: bool = False
+    SPOTLIGHT_TIMING_ENABLED: bool = False  # honored only in APP_ENV=test
     # Supported topology for the API launcher: one container, one or two workers.
     API_WORKERS: int = Field(default=1, ge=1, le=2)
 

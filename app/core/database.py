@@ -89,6 +89,7 @@ async def _get_session_factory(tenant_id: str) -> async_sessionmaker[AsyncSessio
             max_overflow=settings.DB_MAX_OVERFLOW,
             pool_pre_ping=True,
             echo=settings.DEBUG,
+            hide_parameters=True,  # SQL bindings may contain pupil names or credentials.
         )
         factory = async_sessionmaker(
             engine,

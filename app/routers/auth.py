@@ -13,10 +13,12 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     LoginRequest,
     RefreshResponse,
+    SpotlightCapabilityResponse,
     TokenResponse,
     UserMeResponse,
 )
 from app.services import auth_service
+from app.services.spotlight_capability import spotlight_remote_enabled
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -160,3 +162,14 @@ async def my_permissions(
     from app.repositories.permission_repository import list_user_permissions
 
     return await list_user_permissions(db, current_user.user_id)
+
+
+@router.get("/me/spotlight", response_model=SpotlightCapabilityResponse)
+async def my_spotlight_capability(
+    response: Response,
+    _current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> SpotlightCapabilityResponse:
+    """Read the pilot flag only from the authenticated tenant's database."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return SpotlightCapabilityResponse(remote_enabled=await spotlight_remote_enabled(db))

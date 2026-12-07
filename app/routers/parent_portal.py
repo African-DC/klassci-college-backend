@@ -1,11 +1,26 @@
 """Router portail parent — endpoints /parent."""
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_role
+from app.core.exceptions import PermissionDeniedError
+from app.repositories.family_receipt_repository import parent_receipt_preview
+from app.repositories.family_spotlight_repository import (
+    parent_suggestions,
+    search_parent_records,
+)
 from app.routers._pdf_helpers import pdf_response
+from app.schemas.family_spotlight import (
+    FamilyReceiptRequest,
+    FamilySearchRequest,
+    FamilySearchResponse,
+    FamilySearchResult,
+    FamilySuggestionsResponse,
+)
 from app.schemas.parent_portal import (
     ChildBulletinsResponse,
     ChildFeesResponse,
@@ -15,12 +30,82 @@ from app.schemas.parent_portal import (
     ParentDashboardResponse,
 )
 from app.services import parent_portal_service
+from app.services.payments.receipt import get_family_receipt_pdf
+from app.services.spotlight_capability import require_spotlight_remote
 
 router = APIRouter(
     prefix="/parent",
     tags=["parent-portal"],
     dependencies=[require_role("parent", "admin", "director")],
 )
+
+
+@router.post(
+    "/search",
+    response_model=FamilySearchResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
+async def search_my_records(
+    data: FamilySearchRequest,
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FamilySearchResponse:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await search_parent_records(db, current_user.user_id, data.q)
+
+
+@router.post(
+    "/search/receipt",
+    response_model=FamilySearchResult,
+    dependencies=[Depends(require_spotlight_remote)],
+)
+async def get_my_receipt_preview(
+    data: FamilyReceiptRequest,
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FamilySearchResult:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await parent_receipt_preview(db, current_user.user_id, data.id)
+
+
+@router.post("/search/receipt/pdf", dependencies=[Depends(require_spotlight_remote)])
+async def download_my_receipt(
+    data: FamilyReceiptRequest,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> Response:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response = await pdf_response(
+        lambda: get_family_receipt_pdf(db, current_user.user_id, data.id, parent=True),
+        filename=f"recu-{data.id}.pdf",
+        error_context="reçu familial",
+        disposition="attachment",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@router.get(
+    "/search/suggestions",
+    response_model=FamilySuggestionsResponse,
+    dependencies=[Depends(require_spotlight_remote)],
+)
+async def get_my_search_suggestions(
+    response: Response,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FamilySuggestionsResponse:
+    if current_user.auth_method != "jwt":
+        raise PermissionDeniedError("Family Spotlight")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await parent_suggestions(db, current_user.user_id, datetime.now(UTC).date())
 
 
 @router.get("/dashboard", response_model=ParentDashboardResponse)
