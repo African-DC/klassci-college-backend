@@ -2,11 +2,10 @@
 
 from decimal import Decimal
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessValidationError
-from app.models.enrollment import Enrollment, is_closed
+from app.models.enrollment import is_closed
 from app.models.fee import EnrollmentFee, Payment
 from app.repositories import payment_repository as repo
 from app.services.payments._allocation import resolve_allocation
@@ -49,10 +48,8 @@ async def lock_and_check_pending(
     """
     if payment.enrollment_id is None:
         raise BusinessValidationError("Le versement ne référence plus d'inscription.")
-    status = (
-        await db.execute(select(Enrollment.status).where(Enrollment.id == payment.enrollment_id))
-    ).scalar_one_or_none()
-    if status is None or is_closed(status):
+    enrollment = await repo.get_enrollment_for_update(db, payment.enrollment_id)
+    if enrollment is None or is_closed(enrollment.status):
         raise BusinessValidationError("Cette inscription est clôturée ou inexistante.")
     fees = await repo.get_enrollment_fees_ordered_by_priority(db, payment.enrollment_id, lock=True)
     paid = await repo.completed_amounts_for_locked_fees(db, [fee.id for fee in fees])

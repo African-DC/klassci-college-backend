@@ -1,5 +1,6 @@
 """Recette réelle du circuit financier sur une base MySQL migrée de test."""
 
+import asyncio
 import os
 from datetime import date
 from decimal import Decimal
@@ -8,15 +9,16 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.core.audit import AuditLog
 from app.core.dependencies import TokenData
 from app.core.exceptions import BusinessValidationError, PermissionDeniedError
 from app.models.academic import AcademicYear, Class, Level, SchoolSettings
 from app.models.enrollment import Enrollment
-from app.models.fee import EnrollmentFee, FeeCategory, FeeVariant, Payment
+from app.models.fee import EnrollmentFee, FeeCategory, FeeVariant, Payment, PaymentAllocation
 from app.models.funding import FundingCategory, FundingOrganization
 from app.models.permission import Permission, Role, RolePermission, UserRole
 from app.models.user import Student, User
@@ -221,3 +223,114 @@ async def test_institutional_lifecycle_real_mysql(monkeypatch: pytest.MonkeyPatc
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_two_checkers_cannot_overpay_same_fee(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two actual connections compete for the same remaining 100,000 XOF."""
+    url = make_url(URL)
+    assert url.get_backend_name() == "mysql"
+    assert url.database and url.database.endswith("_test")
+    engine = create_async_engine(url)
+    tag = f"race-{uuid4().hex}"
+    monkeypatch.setattr(lifecycle, "dispatch_payment_notification", AsyncMock())
+    cleanup = []
+    try:
+        async with AsyncSession(engine, expire_on_commit=False) as db:
+            maker = await _actor(db, tag + "-maker", set())
+            checker = await _actor(db, tag + "-checker", {"funding:validate"})
+            enrollment_id, fee_id = await _enrollment(db, tag)
+            enrollment = await db.get(Enrollment, enrollment_id)
+            fee = await db.get(EnrollmentFee, fee_id)
+            assert enrollment is not None and fee is not None
+            classroom = await db.get(Class, enrollment.class_id)
+            assert classroom is not None
+            category = await _add(db, FundingCategory(code=tag, name="Collectivité"))
+            org = await _add(
+                db, FundingOrganization(code=tag, name="Mairie", category_id=category.id)
+            )
+            payment_ids = []
+            for _ in range(2):
+                payment = await _add(
+                    db,
+                    Payment(
+                        enrollment_id=enrollment_id,
+                        received_by=maker.user_id,
+                        amount=Decimal("60000"),
+                        method="institutional_funding",
+                        status="pending",
+                        funding_organization_id=org.id,
+                        funding_organization_name=org.name,
+                        funding_category_name=category.name,
+                    ),
+                )
+                await _add(
+                    db,
+                    PaymentAllocation(
+                        payment_id=payment.id,
+                        enrollment_fee_id=fee_id,
+                        amount=Decimal("60000"),
+                    ),
+                )
+                payment_ids.append(payment.id)
+            actor_ids = [maker.user_id, checker.user_id]
+            cleanup = [
+                delete(AuditLog).where(AuditLog.user_id.in_(actor_ids)),
+                delete(PaymentAllocation).where(PaymentAllocation.payment_id.in_(payment_ids)),
+                delete(Payment).where(Payment.id.in_(payment_ids)),
+                delete(EnrollmentFee).where(EnrollmentFee.id == fee_id),
+                delete(Enrollment).where(Enrollment.id == enrollment_id),
+                delete(FeeVariant).where(FeeVariant.id == fee.fee_variant_id),
+                delete(FeeCategory).where(FeeCategory.id == fee.fee_category_id),
+                delete(Class).where(Class.id == classroom.id),
+                delete(Level).where(Level.id == classroom.level_id),
+                delete(Student).where(Student.id == enrollment.student_id),
+                delete(AcademicYear).where(AcademicYear.id == enrollment.academic_year_id),
+                delete(FundingOrganization).where(FundingOrganization.id == org.id),
+                delete(FundingCategory).where(FundingCategory.id == category.id),
+                delete(UserRole).where(UserRole.user_id.in_(actor_ids)),
+                delete(Role).where(Role.name.in_([tag + "-maker", tag + "-checker"])),
+                delete(User).where(User.id.in_(actor_ids)),
+            ]
+            await db.commit()
+
+        async def approve(payment_id: int) -> str:
+            async with AsyncSession(engine, expire_on_commit=False) as db:
+                try:
+                    result = await lifecycle.validate_payment(
+                        db,
+                        payment_id,
+                        validated_by=checker.user_id,
+                        funding_actor=checker,
+                        reason="Justificatif bancaire vérifié",
+                    )
+                    return result.status
+                except BusinessValidationError:
+                    await db.rollback()
+                    return "refused"
+
+        results = await asyncio.wait_for(
+            asyncio.gather(*(approve(payment_id) for payment_id in payment_ids)),
+            timeout=30,
+        )
+        assert sorted(results) == ["completed", "refused"]
+        async with AsyncSession(engine) as db:
+            assert await fees_paid.paid_by_enrollment(db, enrollment_id) == {
+                fee_id: Decimal("60000")
+            }
+            assert await remaining_cash(db, enrollment_id) == Decimal("40000")
+            statuses = (
+                (await db.execute(select(Payment.status).where(Payment.id.in_(payment_ids))))
+                .scalars()
+                .all()
+            )
+            assert sorted(statuses) == ["completed", "pending"]
+    finally:
+        try:
+            if cleanup:
+                async with AsyncSession(engine) as db:
+                    for statement in cleanup:
+                        await db.execute(statement)
+                    await db.commit()
+        finally:
+            await engine.dispose()

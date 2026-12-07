@@ -71,6 +71,14 @@ async def validate_payment(
 ) -> PaymentResponse:
     """Transition un paiement de pending à completed + recalcul fees impactés."""
     async with db.begin_nested():
+        # Same lock order as recording: enrollment before payment and fees.
+        # Two distinct pending payments for the same balance must not each
+        # hold a payment lock while waiting for the other's allocation.
+        enrollment_id = (
+            await db.execute(select(Payment.enrollment_id).where(Payment.id == payment_id))
+        ).scalar_one_or_none()
+        if enrollment_id is not None:
+            await repo.get_enrollment_for_update(db, enrollment_id)
         payment = await _load_payment_for_transition(db, payment_id)
         current = payment.status
         _ensure_transition_allowed(current, "completed")
