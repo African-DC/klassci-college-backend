@@ -449,6 +449,15 @@ class Payment(Base, TimestampMixin):
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # Identité du tiers figée au moment du versement, même après archivage.
+    funding_organization_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("funding_organizations.id", ondelete="RESTRICT"), index=True
+    )
+    funding_organization_name: Mapped[str | None] = mapped_column(String(255))
+    funding_category_name: Mapped[str | None] = mapped_column(String(150))
+    funding_validated_by: Mapped[int | None] = mapped_column(BigInteger)
+    funding_validated_at: Mapped[datetime | None] = mapped_column(DateTime)
+
     # La trace de l'annulation, sur la ligne elle-meme.
     #
     # L'audit la porte aussi, mais un audit se consulte ; un bordereau se

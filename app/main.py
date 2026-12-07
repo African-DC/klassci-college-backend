@@ -39,6 +39,7 @@ from app.routers.enrollments import router as enrollments_router
 from app.routers.fee_discounts import router as fee_discounts_router
 from app.routers.fees import router as fees_router
 from app.routers.funding_catalog import router as funding_catalog_router
+from app.routers.funding_policy import router as funding_policy_router
 from app.routers.grades import router as grades_router
 from app.routers.installments import router as installments_router
 from app.routers.leave import admin_router as leave_admin_router
@@ -161,6 +162,7 @@ app.include_router(payments_router)
 app.include_router(whats_new_router)
 app.include_router(payment_method_settings_router)
 app.include_router(funding_catalog_router)
+app.include_router(funding_policy_router)
 app.include_router(arrears_policy_router)
 app.include_router(promotions_router)
 app.include_router(public_verify_router)

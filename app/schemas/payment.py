@@ -190,6 +190,11 @@ class PaymentResponse(BaseModel):
     status: str
     reference: str | None
     received_by: int | None
+    funding_organization_id: int | None = None
+    funding_organization_name: str | None = None
+    funding_category_name: str | None = None
+    funding_validated_by: int | None = None
+    funding_validated_at: datetime | None = None
     #: Qui a encaissé, en clair. Sans lui, la ligne ne répond pas à la
     #: première question qu'on lui pose au moment d'un contrôle de caisse.
     received_by_name: str | None = None
