@@ -9,7 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
-- Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
+- Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, nom historique du financeur sur l’état individuel des frais PDF, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
 - Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs *(direction, administration)*
 - Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes *(direction, administration)*
 - Spotlight : recherchez vos dossiers autorisés et consultez les inscriptions, absences, évaluations en attente et lignes de frais impayées *(administration)*
@@ -239,6 +239,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Les frais d'inscription, dus en totalité le jour de l'inscription, étaient étalés sur les tranches de scolarité : l'échéancier réclamait 43 750 F fin novembre là où l'école attend 37 000 F à la rentrée puis 30 800 F. Une famille pouvait ainsi se voir retenir un certificat sur un calendrier que l'école n'avait jamais annoncé *(comptable, parent, secrétariat)*
 - Un montant ferme ne réclame jamais plus qu'un élève ne doit : un affecté subventionné ne se voit plus présenter l'échéancier d'un non affecté *(comptable)*
 ### Security
+- Console SQL : aperçu libre réservé à la plateforme ; seuls des diagnostics prédéfinis en lecture seule peuvent être activés *(super-admin, devops)*
 - Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.
 - Envois publics de documents et photos : la limite de quatre transferts simultanés est conservée avec un ou deux processus API *(devops)*
 - Quatre dépendances montées pour corriger 25 alertes de sécurité, dont deux de sévérité haute sur le traitement des formulaires et sur les jetons de session
@@ -246,6 +247,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - La console SQL ne peut plus être ralentie à volonté par une requête hostile : l'analyse des commentaires est désormais linéaire *(super-admin)*
 - Supprimer définitivement une fiche coupe désormais l'accès au logiciel : le compte de connexion est désactivé et ses jetons révoqués dans le même geste. Une comptable renvoyée dont on supprime la fiche le lundi ne se reconnecte plus le mardi avec son mot de passe, ni depuis une session restée ouverte *(admin, directeur)*
 - Le journal d'audit et le courriel de traçabilité disent maintenant ce qu'est devenu le compte : « fiche supprimée, accès révoqué » n'est pas la même information que « fiche supprimée » *(admin, directeur)*
+- Une saisie contenant un saut de ligne ne peut plus fabriquer de fausses entrées dans les journaux du serveur : chaque événement reste sur une seule ligne *(devops)*
 
 ### Changed
 - Le registre des convocations et celui des billets d'annulation de zéro se consultent par pages : ils s'empilent d'une année sur l'autre et chargeaient jusqu'ici tout leur historique pour n'en montrer que le haut *(éducateur, secrétariat)*

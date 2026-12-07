@@ -1,8 +1,9 @@
 """Schemas for the raw-SQL execution endpoint."""
 
-import re
-
 from pydantic import BaseModel, Field, field_validator
+
+from app.core.database import SYSTEM_DATABASES
+from app.core.slug import validate_tenant_slug
 
 
 class DBQueryRequest(BaseModel):
@@ -27,9 +28,10 @@ class DBQueryRequest(BaseModel):
     @field_validator("tenant_slug")
     @classmethod
     def validate_slug(cls, v: str) -> str:
-        if v == "local" or re.match(r"^[a-z0-9][a-z0-9\-]{0,61}[a-z0-9]$", v):
-            return v
-        raise ValueError("Invalid tenant_slug")
+        validate_tenant_slug(v)
+        if v in SYSTEM_DATABASES:
+            raise ValueError("System database is not a tenant")
+        return v
 
 
 class DBQueryWarning(BaseModel):

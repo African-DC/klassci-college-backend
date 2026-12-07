@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-03T10:54:00Z",
+  "generated_at": "2026-12-07T16:22:50Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -10,7 +10,7 @@
       "sections": {
         "Added": [
           {
-            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, filtres classe/élève et CSV des imputations",
+            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, nom historique du financeur sur l’état individuel des frais PDF, filtres classe/élève et CSV des imputations",
             "audience": [
               "comptable",
               "direction",
@@ -3156,6 +3156,14 @@
         ],
         "Security": [
           {
+            "text": "Console SQL : aperçu libre réservé à la plateforme ; seuls des diagnostics prédéfinis en lecture seule peuvent être activés",
+            "audience": [
+              "super-admin",
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.",
             "audience": [],
             "pull_request": null
@@ -3199,6 +3207,13 @@
             "audience": [
               "admin",
               "directeur"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Une saisie contenant un saut de ligne ne peut plus fabriquer de fausses entrées dans les journaux du serveur : chaque événement reste sur une seule ligne",
+            "audience": [
+              "devops"
             ],
             "pull_request": null
           }

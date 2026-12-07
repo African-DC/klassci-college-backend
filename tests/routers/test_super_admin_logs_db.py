@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db
 from app.core.redis import get_redis
 from app.main import app
@@ -177,12 +178,13 @@ def test_db_query_rejects_multi_statement() -> None:
     assert resp.status_code == 422
 
 
-def test_db_query_executes_when_dry_run_false() -> None:
+def test_db_query_executes_when_dry_run_false(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", True)
     _override()
     outcome = {
-        "rowcount": 2,
-        "columns": ["id", "email"],
-        "rows": [[1, "a@b.ci"], [2, "c@d.ci"]],
+        "rowcount": 1,
+        "columns": ["COUNT(*)"],
+        "rows": [[2]],
         "elapsed_ms": 12.3,
         "truncated": False,
     }
@@ -197,7 +199,7 @@ def test_db_query_executes_when_dry_run_false() -> None:
                     "/super-admin/db/query",
                     json={
                         "tenant_slug": "local",
-                        "sql": "SELECT id, email FROM users LIMIT 2",
+                        "sql": "SELECT COUNT(*) FROM students",
                         "dry_run": False,
                     },
                 )
@@ -207,9 +209,9 @@ def test_db_query_executes_when_dry_run_false() -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["dry_run"] is False
-    assert body["rowcount"] == 2
-    assert body["columns"] == ["id", "email"]
-    assert len(body["rows"]) == 2
+    assert body["rowcount"] == 1
+    assert body["columns"] == ["COUNT(*)"]
+    assert body["rows"] == [[2]]
 
 
 def test_db_query_warnings_include_delete_without_where() -> None:
@@ -246,3 +248,58 @@ def test_db_query_invalid_slug_422() -> None:
     finally:
         _clear()
     assert resp.status_code == 422
+
+
+def test_db_query_execution_disabled_by_default(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", False)
+    _override()
+    try:
+        with patch("app.services.db_query_service.short_lived_engine") as engine:
+            with TestClient(app) as client:
+                resp = client.post(
+                    "/super-admin/db/query",
+                    json={"tenant_slug": "local", "sql": "SELECT 1", "dry_run": False},
+                )
+        assert resp.status_code == 403
+        engine.assert_not_called()
+    finally:
+        _clear()
+
+
+def test_db_query_non_platform_session_is_denied(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", True)
+    _override()
+    app.dependency_overrides[get_current_user] = lambda: TokenData(
+        user_id=1,
+        tenant_id="other-school",
+        email="operator@example.com",
+    )
+    try:
+        with patch("app.routers.super_admin.db_query.execute_sql") as mock_exec:
+            with TestClient(app) as client:
+                for dry_run in (True, False):
+                    resp = client.post(
+                        "/super-admin/db/query",
+                        json={"tenant_slug": "local", "sql": "SELECT 1", "dry_run": dry_run},
+                    )
+                    assert resp.status_code == 403
+        mock_exec.assert_not_called()
+    finally:
+        _clear()
+
+
+def test_unapproved_sql_cannot_execute_even_when_diagnostics_enabled(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", True)
+    _override()
+    try:
+        with patch("app.services.db_query_service.short_lived_engine") as engine:
+            with TestClient(app) as client:
+                body = {"tenant_slug": "local", "sql": "SELECT email FROM users"}
+                preview = client.post("/super-admin/db/query", json={**body, "dry_run": True})
+                assert preview.status_code == 200
+                assert "PREVIEW_ONLY" in [w["code"] for w in preview.json()["warnings"]]
+                result = client.post("/super-admin/db/query", json={**body, "dry_run": False})
+                assert result.status_code == 403
+        engine.assert_not_called()
+    finally:
+        _clear()

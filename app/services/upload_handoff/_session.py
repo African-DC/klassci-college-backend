@@ -21,6 +21,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, resolve_permission
+from app.core.log_safety import log_safe
 
 from ._registre import TARGETS, HandoffTarget
 
@@ -336,9 +337,9 @@ async def load_session(redis: aioredis.Redis, *, tenant: str, session_id: str) -
         # le jour ou l'on cherche a comprendre. Les deux etablissements
         # suffisent a diagnostiquer, et ils viennent de la session.
         logger.error(
-            "Session de depot lue depuis le mauvais etablissement (attendu %r, trouve %r)",
-            tenant,
-            session.tenant,
+            "Session de depot lue depuis le mauvais etablissement (attendu %s, trouve %s)",
+            log_safe(repr(tenant)),
+            log_safe(repr(session.tenant)),
         )
         raise HTTPException(status_code=404, detail="Session de dépôt expirée ou introuvable")
     return session

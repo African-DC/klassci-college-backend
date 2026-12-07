@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
+from app.core.payment_methods import method_label_with_funder
 from app.services.payments.journal_data import FeeShare
 from app.services.pdf._helpers import format_xof
 from app.services.pdf.theme import method_label, status_label
@@ -109,5 +110,4 @@ def scope_label(*, restricted: bool, cashier_name: str | None) -> str:
 
 
 def payment_method_cell(method: str, funding_organization_name: str | None) -> str:
-    label = method_label(method)
-    return f"{label} · {funding_organization_name}" if funding_organization_name else label
+    return method_label_with_funder(method, funding_organization_name)
