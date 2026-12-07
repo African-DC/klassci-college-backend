@@ -9,7 +9,9 @@ Code = Annotated[
     str,
     StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$"),
 ]
-CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
+CategoryName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)
+]
 OrganizationName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
 ]
@@ -55,6 +57,7 @@ class CategoryResponse(CategoryCreate):
 class OrganizationResponse(OrganizationCreate):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    category_name: str | None = None
     active: bool
     created_at: datetime
     updated_at: datetime

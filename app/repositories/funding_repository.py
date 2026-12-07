@@ -41,3 +41,13 @@ async def list_entries[T: (FundingCategory, FundingOrganization)](
         stmt.order_by(model.name, model.id).offset((page - 1) * size).limit(size)
     )
     return list(rows.scalars()), total
+
+
+async def category_labels(db: AsyncSession, ids: set[int]) -> dict[int, str]:
+    """Une requête groupée, même pour une page entière d'organismes."""
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(FundingCategory.id, FundingCategory.name).where(FundingCategory.id.in_(ids))
+    )
+    return {category_id: name for category_id, name in rows}

@@ -31,9 +31,14 @@ async def list_categories(
     _: None = require_permission("funding:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> CategoryPage:
-    rows, total = await repo.list_entries(db, FundingCategory, q=q, active=active, page=page, size=size)
+    rows, total = await repo.list_entries(
+        db, FundingCategory, q=q, active=active, page=page, size=size
+    )
     return CategoryPage(
-        items=[CategoryResponse.model_validate(row) for row in rows], total=total, page=page, size=size
+        items=[CategoryResponse.model_validate(row) for row in rows],
+        total=total,
+        page=page,
+        size=size,
     )
 
 
@@ -88,8 +93,17 @@ async def list_organizations(
     rows, total = await repo.list_entries(
         db, FundingOrganization, q=q, active=active, page=page, size=size, category_id=category_id
     )
+    labels = await repo.category_labels(db, {row.category_id for row in rows})
     return OrganizationPage(
-        items=[OrganizationResponse.model_validate(row) for row in rows], total=total, page=page, size=size
+        items=[
+            OrganizationResponse.model_validate(row).model_copy(
+                update={"category_name": labels.get(row.category_id)}
+            )
+            for row in rows
+        ],
+        total=total,
+        page=page,
+        size=size,
     )
 
 
