@@ -46,6 +46,13 @@ async def _actor(db: AsyncSession, tag: str, slugs: set[str]) -> TokenData:
     permissions = (
         (await db.execute(select(Permission).where(Permission.slug.in_(slugs)))).scalars().all()
     )
+    # The migration-only CI database is not provisioned with legacy RBAC seeds.
+    # Only seed the pre-existing permission; funding permissions must come from migrations.
+    missing = slugs - {p.slug for p in permissions}
+    if missing == {"payments:create"}:
+        permissions.append(
+            await _add(db, Permission(slug="payments:create", name="Create payments"))
+        )
     assert {p.slug for p in permissions} == slugs
     db.add_all([RolePermission(role_id=role.id, permission_id=p.id) for p in permissions])
     db.add(UserRole(user_id=user.id, role_id=role.id))
