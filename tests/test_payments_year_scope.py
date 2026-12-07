@@ -20,7 +20,7 @@ from app.models.academic import AcademicYear, Class, Level
 from app.models.enrollment import Enrollment
 from app.models.fee import Payment
 from app.models.funding import FundingCategory, FundingOrganization
-from app.repositories import funding_repository
+from app.repositories import funding_repository, payment_journal_repository
 from app.models.user import Student
 from app.repositories import payment_repository as repo
 from app.repositories.payment_filters import PaymentFilters
@@ -241,9 +241,10 @@ async def test_funding_identity_filters_list_summary_and_journal(db: Session) ->
     filters = PaymentFilters(funding_organization_id=10, received_by=CAISSIERE)
     rows, count = await repo.list_payments(bridge, filters=filters, page=1, size=20)
     summary = await query.get_payments_summary(bridge, filters=filters, received_by=CAISSIERE)
-    journal = await repo.list_for_journal(bridge, filters)
+    journal = await payment_journal_repository.list_for_journal(bridge, filters)
     assert {row.id for row in rows} == {10, 11} == {row.id for row in journal}
-    assert count == summary.payment_count == await repo.count_for_journal(bridge, filters) == 2
+    journal_count = await payment_journal_repository.count_for_journal(bridge, filters)
+    assert count == summary.payment_count == journal_count == 2
     assert summary.total_collected == 60000
     assert summary.total_pending == 20000
     options, total = await funding_repository.list_journal_organizations(
