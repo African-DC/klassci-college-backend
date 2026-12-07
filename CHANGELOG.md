@@ -9,6 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements *(comptable, direction)* (#584)
 - Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
 - Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs *(direction, administration)*
 - Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes *(direction, administration)*
@@ -21,6 +22,9 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Emploi du temps : chaque classe choisit, pour chaque matière, son enseignant parmi ceux retenus pour le niveau ; la génération, les créneaux, les bulletins et la fiche enseignant l'utilisent ; les heures de la fiche enseignant se comptent classe par classe *(admin, direction des études)*
 
 ### Fixed
+- Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut *(comptable, direction, administration)* (#584)
+- Caisse : une prise en charge en attente de validation n'entre plus dans le total encaissé de la journée *(caissier, comptable)* (#584)
+- Bandeau des versements filtré sur une catégorie de frais : il n'additionne plus que la part encaissée sur cette catégorie *(comptable, direction)* (#584)
 - Inscriptions : les pastilles Affectation comptent et filtrent toutes les inscriptions de la sélection, pas seulement celles déjà affichées *(administration, direction)*
 - Inscriptions : les compteurs du bandeau portent sur l'année choisie, l'année en cours par défaut, et non plus sur toutes les années confondues *(administration, direction)*
 - Tâches en arrière-plan (notifications, tâches planifiées) de nouveau démarrées après la dernière mise à jour *(devops)*

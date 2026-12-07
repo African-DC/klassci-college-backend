@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-03T10:54:00Z",
+  "generated_at": "2026-12-07T18:40:36Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,14 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 584
+          },
           {
             "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, filtres classe/élève et CSV des imputations",
             "audience": [
@@ -1380,6 +1388,31 @@
           }
         ],
         "Fixed": [
+          {
+            "text": "Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut",
+            "audience": [
+              "comptable",
+              "direction",
+              "administration"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Caisse : une prise en charge en attente de validation n'entre plus dans le total encaissé de la journée",
+            "audience": [
+              "caissier",
+              "comptable"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Bandeau des versements filtré sur une catégorie de frais : il n'additionne plus que la part encaissée sur cette catégorie",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 584
+          },
           {
             "text": "Inscriptions : les pastilles Affectation comptent et filtrent toutes les inscriptions de la sélection, pas seulement celles déjà affichées",
             "audience": [
