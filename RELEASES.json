@@ -10,6 +10,14 @@
       "sections": {
         "Added": [
           {
+            "text": "Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes",
+            "audience": [
+              "direction",
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Spotlight : recherchez vos dossiers autorisés et consultez les inscriptions, absences, évaluations en attente et lignes de frais impayées",
             "audience": [
               "administration"
