@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import AuditAction, audit_log
 from app.core.datetimes import utcnow_naive
 from app.core.exceptions import NotFoundError
+from app.core.log_safety import log_safe
 from app.models.archivable import ArchivableMixin
 from app.repositories import admin_repository as repo
 from app.services.account_access import NO_ACCOUNT, AccessRevocation, revoke_access
@@ -115,7 +116,13 @@ async def archive(
         notes=cleaned,
     )
     await db.commit()
-    logger.info("Archivage %s %s par %s : %s", entity_type, entity.id, actor_id, cleaned)
+    logger.info(
+        "Archivage %s %s par %s : %s",
+        log_safe(entity_type),
+        log_safe(entity.id),
+        log_safe(actor_id),
+        log_safe(cleaned),
+    )
     outcome = ArchiveOutcome(
         entity_type,
         entity.id,
@@ -220,7 +227,11 @@ async def record_permanent_deletion(
         notes=cleaned,
     )
     logger.warning(
-        "Suppression definitive %s %s par %s : %s", entity_type, entity_id, actor_id, cleaned
+        "Suppression definitive %s %s par %s : %s",
+        log_safe(entity_type),
+        log_safe(entity_id),
+        log_safe(actor_id),
+        log_safe(cleaned),
     )
     return ArchiveOutcome(
         entity_type,

@@ -13,13 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+from app.core.log_safety import log_safe
 
 logger = logging.getLogger(__name__)
-
-
-def _sanitize(value: object) -> str:
-    """Sanitize a value for safe logging (prevent log injection)."""
-    return str(value).replace("\n", "\\n").replace("\r", "\\r")
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,9 +145,9 @@ async def audit_log(
         # DBAPIError hérite de StatementError, il faut le traiter en premier.
         logger.exception(
             "Failed to write audit log: entity_type=%s entity_id=%s action=%s",
-            _sanitize(entity_type),
-            _sanitize(entity_id),
-            _sanitize(action),
+            log_safe(entity_type),
+            log_safe(entity_id),
+            log_safe(action),
         )
     except (
         sqlalchemy.exc.InvalidRequestError,  # session corrompue / mauvais état
@@ -165,9 +161,9 @@ async def audit_log(
     except Exception:
         logger.exception(
             "Failed to write audit log: entity_type=%s entity_id=%s action=%s",
-            _sanitize(entity_type),
-            _sanitize(entity_id),
-            _sanitize(action),
+            log_safe(entity_type),
+            log_safe(entity_id),
+            log_safe(action),
         )
         # Ne jamais faire échouer la requête principale à cause d'une erreur DB
         # sur la table d'audit (ex : contrainte, timeout réseau).

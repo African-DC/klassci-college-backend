@@ -13,11 +13,14 @@ les exports, sans qu'on ait à y repenser à chaque nouveau lecteur.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, Subquery, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.models.academic import AcademicYear
 from app.models.enrollment import Enrollment
@@ -201,9 +204,49 @@ async def apply_payment_scope[S: Select](db: AsyncSession, stmt: S, filters: Pay
     return stmt
 
 
+def montant_du_perimetre(
+    filters: PaymentFilters,
+) -> tuple[ColumnElement[Decimal], Callable[[Select], Select]]:
+    """La colonne à sommer pour ces critères, et sa jointure éventuelle.
+
+    Sans catégorie de frais, la somme porte sur le montant du versement : rien ne
+    change. Avec une catégorie, elle ne porte que la part imputée sur cette
+    catégorie, ligne d'imputation par ligne d'imputation. Un versement de
+    100 000 F, dont 60 000 sur la scolarité, compte 60 000 dans ce périmètre.
+
+    Le `select` doit partir de `Payment` (`select_from(Payment)`) avant d'appeler
+    la jointure. Le nombre de versements reste un comptage distinct : une
+    catégorie peut porter plusieurs imputations d'un même versement.
+    """
+    if filters.fee_category_id is None:
+        return Payment.amount, lambda stmt: stmt
+    part = imputations_de_categorie(filters.fee_category_id)
+
+    def relier(stmt: Select) -> Select:
+        return stmt.join(part, part.c.payment_id == Payment.id)
+
+    return part.c.amount, relier
+
+
+def imputations_de_categorie(category_id: int) -> Subquery:
+    """Les imputations versées sur les frais d'une catégorie, une ligne chacune."""
+    return (
+        select(
+            PaymentAllocation.payment_id.label("payment_id"),
+            PaymentAllocation.amount.label("amount"),
+        )
+        .join(EnrollmentFee, PaymentAllocation.enrollment_fee_id == EnrollmentFee.id)
+        .join(FeeVariant, EnrollmentFee.fee_variant_id == FeeVariant.id)
+        .where(FeeVariant.fee_category_id == category_id)
+        .subquery()
+    )
+
+
 __all__ = [
     "PaymentFilters",
     "apply_payment_filters",
     "apply_payment_scope",
     "belongs_to_year",
+    "imputations_de_categorie",
+    "montant_du_perimetre",
 ]

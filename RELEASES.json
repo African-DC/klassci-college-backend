@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-03T10:54:00Z",
+  "generated_at": "2026-12-07T19:35:36Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -10,7 +10,15 @@
       "sections": {
         "Added": [
           {
-            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, filtres classe/élève et CSV des imputations",
+            "text": "Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, nom historique du financeur sur l’état individuel des frais PDF, filtres classe/élève et CSV des imputations",
             "audience": [
               "comptable",
               "direction",
@@ -1380,6 +1388,31 @@
           }
         ],
         "Fixed": [
+          {
+            "text": "Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut",
+            "audience": [
+              "comptable",
+              "direction",
+              "administration"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Caisse : une prise en charge en attente de validation n'entre plus dans le total encaissé de la journée",
+            "audience": [
+              "caissier",
+              "comptable"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Bandeau des versements filtré sur une catégorie de frais : il n'additionne plus que la part encaissée sur cette catégorie",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 584
+          },
           {
             "text": "Inscriptions : les pastilles Affectation comptent et filtrent toutes les inscriptions de la sélection, pas seulement celles déjà affichées",
             "audience": [
@@ -3207,6 +3240,41 @@
             "audience": [
               "admin",
               "directeur"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Une saisie contenant un saut de ligne ne peut plus fabriquer de fausses entrées dans les journaux du serveur : chaque événement reste sur une seule ligne",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Génération des PDF officiels durcie : le moteur ne traite plus les images au format EPS",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Les documents officiels n'utilisent que les images téléversées dans l'application, jamais un autre fichier du serveur",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Le serveur refuse désormais toute clé de signature des jetons qui ressemble à une clé publique",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Dépendances mises à jour pour corriger des failles connues, sans changement visible pour les utilisateurs",
+            "audience": [
+              "devops"
             ],
             "pull_request": null
           }

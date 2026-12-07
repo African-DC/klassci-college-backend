@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditAction, audit_log
+from app.core.log_safety import log_safe
 from app.models.academic import AcademicYear
 from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Bulletin
@@ -146,10 +147,10 @@ async def ensure_releasable(
     await db.commit()
     logger.info(
         "Derogation document %s pour l'eleve %s par l'utilisateur %s : %s",
-        document_kind,
-        student_id,
-        actor_id,
-        reason,
+        log_safe(document_kind),
+        log_safe(student_id),
+        log_safe(actor_id),
+        log_safe(reason),
     )
 
 

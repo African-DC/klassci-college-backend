@@ -21,6 +21,7 @@ from sqlalchemy.schema import CreateSchema
 
 from app.core.config import settings
 from app.core.database import management_database_url, tenant_database_url
+from app.core.log_safety import log_safe
 from app.core.security import hash_password
 from app.core.slug import validate_new_tenant_slug, validate_tenant_slug
 from app.models.user import UserRoleEnum
@@ -59,7 +60,7 @@ async def create_tenant_database(tenant_slug: str) -> None:
     ) as engine:
         async with engine.begin() as conn:
             await conn.execute(CreateTenantSchema(tenant_slug))
-            logger.info("Database '%s' created", tenant_slug)
+            logger.info("Database '%s' created", log_safe(tenant_slug))
 
 
 async def run_migrations(tenant_slug: str) -> None:
@@ -93,7 +94,7 @@ async def run_migrations(tenant_slug: str) -> None:
         ) from depassement
     if result.returncode != 0:
         raise RuntimeError(f"Alembic migration failed for tenant '{tenant_slug}': {result.stderr}")
-    logger.info("Migrations applied for tenant '%s'", tenant_slug)
+    logger.info("Migrations applied for tenant '%s'", log_safe(tenant_slug))
 
 
 async def _seed_permissions_and_roles(db: AsyncSession) -> None:
@@ -239,7 +240,7 @@ async def seed_tenant_data(
                     school_email=school_email,
                     ministry_code=ministry_code,
                 )
-            logger.info("Seed data inserted for tenant '%s'", tenant_slug)
+            logger.info("Seed data inserted for tenant '%s'", log_safe(tenant_slug))
             return {"admin_user_id": admin_user_id, "admin_email": admin_email}
 
 
@@ -259,7 +260,7 @@ async def provision_tenant(
     """Full provisioning workflow: create DB → migrate → seed → welcome email."""
     validate_new_tenant_slug(tenant_slug)
 
-    logger.info("=== Provisioning tenant '%s' ===", tenant_slug)
+    logger.info("=== Provisioning tenant '%s' ===", log_safe(tenant_slug))
 
     await create_tenant_database(tenant_slug)
     await run_migrations(tenant_slug)
@@ -288,9 +289,11 @@ async def provision_tenant(
             temp_password=admin_password,
         )
         if not email_sent:
-            logger.warning("Welcome email not sent to %s — vérifier config SMTP", admin_email)
+            logger.warning(
+                "Welcome email not sent to %s — vérifier config SMTP", log_safe(admin_email)
+            )
 
-    logger.info("=== Tenant '%s' provisioned successfully ===", tenant_slug)
+    logger.info("=== Tenant '%s' provisioned successfully ===", log_safe(tenant_slug))
     return {
         "tenant_slug": tenant_slug,
         "database": tenant_slug,

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import NotFoundError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.models.academic import Class
 from app.models.enrollment import Enrollment
 from app.models.fee import EnrollmentFee, FeeVariant
@@ -97,6 +98,11 @@ async def _build_payments_section(db: AsyncSession, enrollment_id: int) -> list[
                 "id": p.id,
                 "created_at": p.created_at,
                 "method": enum_value(p.method),
+                "funding_organization_name": (
+                    p.funding_organization_name
+                    if enum_value(p.method) == INSTITUTIONAL_FUNDING
+                    else None
+                ),
                 "reference": p.reference,
                 "amount": p.amount,
                 "status": enum_value(p.status),

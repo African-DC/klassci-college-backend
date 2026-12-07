@@ -19,6 +19,7 @@ from app.core.audit import AuditAction, audit_log
 from app.core.audit_values import ref, subject_of
 from app.core.dependencies import TokenData
 from app.core.exceptions import BusinessValidationError, NotFoundError
+from app.core.log_safety import log_safe
 from app.core.payment_methods import DRAWER_METHODS, INSTITUTIONAL_FUNDING
 from app.models.enrollment import EnrollmentStatus, is_closed
 from app.models.fee import (
@@ -367,7 +368,7 @@ async def create_payment(
     logger.warning(
         "POST /payments (legacy) appelé pour enrollment_fee_id=%s. "
         "Préférer POST /enrollments/{id}/payments (auto-allocation).",
-        data.enrollment_fee_id,
+        log_safe(data.enrollment_fee_id),
     )
 
     received_by = actor.user_id

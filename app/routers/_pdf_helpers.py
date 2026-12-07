@@ -21,6 +21,7 @@ from fastapi import HTTPException, status
 from fastapi.responses import Response
 
 from app.core.exceptions import AppException
+from app.core.log_safety import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,9 @@ async def binary_response(
         # « generation impossible » masquerait la vraie raison du refus.
         raise
     except OSError as exc:
-        logger.exception("Generation echouee (%s) : chargement de bibliotheque", error_context)
+        logger.exception(
+            "Generation echouee (%s) : chargement de bibliotheque", log_safe(error_context)
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=(
@@ -65,7 +68,7 @@ async def binary_response(
             ),
         ) from exc
     except Exception as exc:
-        logger.exception("Generation echouee (%s)", error_context)
+        logger.exception("Generation echouee (%s)", log_safe(error_context))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Generation impossible pour {error_context}.",
