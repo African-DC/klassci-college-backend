@@ -3131,6 +3131,14 @@
         ],
         "Security": [
           {
+            "text": "Console SQL : aperçu réservé à la plateforme ; exécution brute désactivée par défaut et réactivable uniquement pour maintenance contrôlée",
+            "audience": [
+              "super-admin",
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Le renouvellement de session ne peut plus réutiliser un même jeton lors de demandes simultanées.",
             "audience": [],
             "pull_request": null

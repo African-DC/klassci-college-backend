@@ -16,7 +16,9 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.database import tenant_database_url
+from app.core.config import settings
+from app.core.database import SYSTEM_DATABASES, tenant_database_url
+from app.core.exceptions import PermissionDeniedError
 from app.services.tenants._engine import short_lived_engine
 
 _DANGER_PATTERNS = [
@@ -29,7 +31,19 @@ _DANGER_PATTERNS = [
 # Use bounded fixed-width whitespace classes (no `\s+\s*` overlap) to avoid
 # polynomial backtracking on adversarial SQL inputs.
 _WHERE_LESS_DELETE = re.compile(r"\bDELETE[ \t]+FROM[ \t]+\w+[ \t]*(?:;|$)", re.IGNORECASE)
-_WHERE_LESS_UPDATE = re.compile(r"\bUPDATE[ \t]+\w+[ \t]+SET[ \t]+[^;]+?(?:;|$)", re.IGNORECASE)
+_UPDATE_HEADER = re.compile(r"\bUPDATE[ \t]+\w+[ \t]+SET\b", re.IGNORECASE)
+
+
+def _update_without_where(sql: str) -> bool:
+    # Preserve the existing heuristic (not a SQL parser). Inspect only the
+    # header and the next two characters, never backtrack over the SET body.
+    if "WHERE" in sql.upper():
+        return False
+    for match in _UPDATE_HEADER.finditer(sql):
+        end = match.end()
+        if end + 1 < len(sql) and sql[end] in " \t" and sql[end + 1] != ";":
+            return True
+    return False
 
 # Écrire le nom d'un élève sans écrire sa clé de recherche le rend introuvable.
 #
@@ -141,7 +155,7 @@ def analyse_sql(sql: str) -> list[dict[str, str]]:
                 "severity": "danger",
             }
         )
-    if _WHERE_LESS_UPDATE.search(sql) and "WHERE" not in sql.upper():
+    if _update_without_where(sql):
         warnings.append(
             {
                 "code": "UPDATE_WITHOUT_WHERE",
@@ -176,6 +190,10 @@ async def execute_sql(
     from app.core.slug import validate_tenant_slug
 
     validate_tenant_slug(tenant_slug)
+    if tenant_slug in SYSTEM_DATABASES:
+        raise PermissionDeniedError("System database is not a tenant")
+    if not settings.RAW_SQL_EXECUTION_ENABLED:
+        raise PermissionDeniedError("Raw SQL execution is disabled")
     start = time.perf_counter()
     async with short_lived_engine(tenant_database_url(tenant_slug), pool_pre_ping=True) as engine:
         async with engine.begin() as conn:

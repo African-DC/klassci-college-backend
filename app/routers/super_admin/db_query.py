@@ -8,7 +8,9 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.core.config import settings
 from app.core.dependencies import TokenData, get_current_user, require_permission
+from app.core.exceptions import PermissionDeniedError
 from app.schemas.db_query import DBQueryRequest, DBQueryResponse, DBQueryWarning
 from app.services.db_query_service import analyse_sql, execute_sql
 
@@ -26,6 +28,10 @@ async def run_query(
     current_user: TokenData = Depends(get_current_user),
     _: None = require_permission("super-admin:db:execute"),
 ) -> DBQueryResponse:
+    if current_user.tenant_id != settings.LOCAL_TENANT_ID:
+        raise PermissionDeniedError("Platform session required")
+    if not data.dry_run and not settings.RAW_SQL_EXECUTION_ENABLED:
+        raise PermissionDeniedError("Raw SQL execution is disabled")
     warnings_data = analyse_sql(data.sql)
     warnings = [DBQueryWarning(**w) for w in warnings_data]
 
