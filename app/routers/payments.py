@@ -225,7 +225,6 @@ async def get_payments_summary(
     )
 
 
-# NOTE: /cashiers MUST be defined BEFORE /{payment_id}
 @router.get("/funding-summary", response_model=FundingSummaryResponse)
 async def get_funding_summary(
     status_filter: str | None = Query(None, alias="status"),
@@ -283,6 +282,7 @@ async def get_funding_summary(
     )
 
 
+# NOTE: /cashiers MUST be defined BEFORE /{payment_id}
 @router.get("/cashiers", response_model=list[CashierOption])
 async def list_cashiers(
     current_user: TokenData = Depends(get_current_user),

@@ -24,7 +24,7 @@ class FundingSummaryAmounts(BaseModel):
 class FundingSummaryOrganization(FundingSummaryAmounts):
     funding_organization_id: int
     name: str
-    #: Le nom de la catégorie de frais filtrée. Absent sans filtre de catégorie.
+    #: La catégorie de l'organisme (mairie, ONG...), pas une catégorie de frais.
     category_name: str | None = None
 
 

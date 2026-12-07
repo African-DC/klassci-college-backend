@@ -29,8 +29,8 @@ from sqlalchemy import and_, case, distinct, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.payment_methods import INSTITUTIONAL_FUNDING
-from app.models.fee import FeeCategory, Payment, PaymentStatus
-from app.models.funding import FundingOrganization
+from app.models.fee import Payment, PaymentStatus
+from app.models.funding import FundingCategory, FundingOrganization
 from app.repositories.payment_filters import (
     PaymentFilters,
     apply_payment_scope,
@@ -95,6 +95,7 @@ async def funding_summary(db: AsyncSession, *, filters: PaymentFilters) -> Fundi
         select(
             Payment.funding_organization_id.label("organization_id"),
             FundingOrganization.name.label("current_name"),
+            FundingCategory.name.label("category_name"),
             func.max(Payment.funding_organization_name).label("stored_name"),
             func.count(distinct(Payment.id)).label("payment_count"),
             func.coalesce(func.sum(montant), 0).label("recorded"),
@@ -112,20 +113,13 @@ async def funding_summary(db: AsyncSession, *, filters: PaymentFilters) -> Fundi
             FundingOrganization,
             FundingOrganization.id == Payment.funding_organization_id,
         )
+        .outerjoin(FundingCategory, FundingCategory.id == FundingOrganization.category_id)
         .where(Payment.method == INSTITUTIONAL_FUNDING)
-        .group_by(Payment.funding_organization_id, FundingOrganization.name)
+        .group_by(Payment.funding_organization_id, FundingOrganization.name, FundingCategory.name)
         .order_by(FundingOrganization.name, Payment.funding_organization_id)
     )
     stmt = await apply_payment_scope(db, stmt, filters)
     lignes = (await db.execute(stmt)).all()
-
-    categorie: str | None = None
-    if filters.fee_category_id is not None:
-        categorie = (
-            await db.execute(
-                select(FeeCategory.name).where(FeeCategory.id == filters.fee_category_id)
-            )
-        ).scalar_one_or_none()
 
     totaux = dict.fromkeys(("recorded", *_ETATS), Decimal("0"))
     nombre_total = 0
@@ -148,7 +142,7 @@ async def funding_summary(db: AsyncSession, *, filters: PaymentFilters) -> Fundi
             FundingSummaryOrganization(
                 funding_organization_id=int(ligne.organization_id),
                 name=ligne.current_name or ligne.stored_name or _NOM_INCONNU,
-                category_name=categorie,
+                category_name=ligne.category_name,
                 **_schema(nombre, montants),
             )
         )

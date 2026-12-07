@@ -221,14 +221,14 @@ async def test_un_encaissement_ordinaire_est_hors_du_bilan(
     assert all(o.funding_organization_id in {1, 2, 3} for o in bilan.organizations)
 
 
-async def test_sans_filtre_de_categorie_le_nom_de_categorie_est_absent(
+async def test_la_categorie_affichee_est_celle_de_l_organisme(
     base: tuple[AsyncBridge, Session],
 ) -> None:
     db, _ = base
 
     bilan = await funding_summary(db, filters=PaymentFilters())  # type: ignore[arg-type]
 
-    assert all(o.category_name is None for o in bilan.organizations)
+    assert _par_id(bilan, 1).category_name == "Collectivité"
 
 
 async def test_un_etat_inconnu_fait_echouer_le_bilan(
@@ -269,7 +269,7 @@ async def test_le_filtre_de_categorie_ne_somme_que_la_part_de_la_categorie(
     )
 
     mairie = _par_id(bilan, 1)
-    assert mairie.category_name == "Scolarité"
+    assert mairie.category_name == "Collectivité"
     assert mairie.payment_count == 2
     assert mairie.total_recorded == 16000
     assert mairie.total_pending == 4000
