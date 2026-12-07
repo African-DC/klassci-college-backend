@@ -246,6 +246,9 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - La console SQL ne peut plus être ralentie à volonté par une requête hostile : l'analyse des commentaires est désormais linéaire *(super-admin)*
 - Supprimer définitivement une fiche coupe désormais l'accès au logiciel : le compte de connexion est désactivé et ses jetons révoqués dans le même geste. Une comptable renvoyée dont on supprime la fiche le lundi ne se reconnecte plus le mardi avec son mot de passe, ni depuis une session restée ouverte *(admin, directeur)*
 - Le journal d'audit et le courriel de traçabilité disent maintenant ce qu'est devenu le compte : « fiche supprimée, accès révoqué » n'est pas la même information que « fiche supprimée » *(admin, directeur)*
+- Génération des PDF officiels durcie : le moteur ne traite plus les images au format EPS *(devops)*
+- Le serveur refuse désormais toute clé de signature des jetons qui ressemble à une clé publique *(devops)*
+- Dépendances mises à jour pour corriger des failles connues, sans changement visible pour les utilisateurs *(devops)*
 
 ### Changed
 - Le registre des convocations et celui des billets d'annulation de zéro se consultent par pages : ils s'empilent d'une année sur l'autre et chargeaient jusqu'ici tout leur historique pour n'en montrer que le haut *(éducateur, secrétariat)*

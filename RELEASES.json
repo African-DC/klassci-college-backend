@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-03T10:54:00Z",
+  "generated_at": "2026-12-07T18:48:13Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -3199,6 +3199,27 @@
             "audience": [
               "admin",
               "directeur"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Génération des PDF officiels durcie : le moteur ne traite plus les images au format EPS",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Le serveur refuse désormais toute clé de signature des jetons qui ressemble à une clé publique",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Dépendances mises à jour pour corriger des failles connues, sans changement visible pour les utilisateurs",
+            "audience": [
+              "devops"
             ],
             "pull_request": null
           }
