@@ -34,6 +34,8 @@ def _journal_options():
     """
     return (
         selectinload(Payment.enrollment).selectinload(Enrollment.student),
+        selectinload(Payment.enrollment).selectinload(Enrollment.class_),
+        selectinload(Payment.enrollment).selectinload(Enrollment.academic_year),
         selectinload(Payment.allocations)
         .selectinload(PaymentAllocation.enrollment_fee)
         .selectinload(EnrollmentFee.fee_variant)

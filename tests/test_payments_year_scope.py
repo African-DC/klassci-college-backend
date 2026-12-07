@@ -255,3 +255,19 @@ async def test_funding_identity_filters_list_summary_and_journal(db: Session) ->
         bridge, q="", page=1, size=25, received_by=None
     )
     assert total == 2 and {row[0] for row in all_options} == {10, 11}
+
+
+@pytest.mark.asyncio
+async def test_class_student_enrollment_filters_share_journal_scope(db: Session) -> None:
+    bridge = _Pont(db)
+    for filters, expected in (
+        (PaymentFilters(class_id=1, student_id=1), {1, 2}),
+        (PaymentFilters(enrollment_id=10, class_id=1, student_id=1), {1}),
+        (PaymentFilters(class_id=999), set()),
+        (PaymentFilters(student_id=999), set()),
+    ):
+        rows, count = await repo.list_payments(bridge, filters=filters, page=1, size=20)
+        summary = await query.get_payments_summary(bridge, filters=filters, received_by=CAISSIERE)
+        journal = await payment_journal_repository.list_for_journal(bridge, filters)
+        assert {row.id for row in rows} == expected == {row.id for row in journal}
+        assert count == summary.payment_count == len(expected)

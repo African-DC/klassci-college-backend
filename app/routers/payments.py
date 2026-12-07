@@ -53,6 +53,9 @@ async def list_payments(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
     funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
     enrollment_fee_id: int | None = Query(None),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
@@ -89,6 +92,9 @@ async def list_payments(
             status=status_filter,
             method=method,
             funding_organization_id=funding_organization_id,
+            class_id=class_id,
+            student_id=student_id,
+            enrollment_id=enrollment_id,
             enrollment_fee_id=enrollment_fee_id,
             date_from=date_from,
             date_to=date_to,
@@ -150,6 +156,9 @@ async def get_payments_summary(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
     funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
     search: str | None = Query(None),
@@ -193,6 +202,9 @@ async def get_payments_summary(
             status=status_filter,
             method=method,
             funding_organization_id=funding_organization_id,
+            class_id=class_id,
+            student_id=student_id,
+            enrollment_id=enrollment_id,
             date_from=date_from,
             date_to=date_to,
             search=search,
@@ -236,6 +248,9 @@ async def export_payments(
     status_filter: str | None = Query(None, alias="status"),
     method: str | None = Query(None),
     funding_organization_id: int | None = Query(None, gt=0),
+    class_id: int | None = Query(None, gt=0),
+    student_id: int | None = Query(None, gt=0),
+    enrollment_id: int | None = Query(None, gt=0),
     date_from: datetime | None = Query(None),
     date_to: datetime | None = Query(None),
     search: str | None = Query(None),
@@ -243,7 +258,7 @@ async def export_payments(
     received_by: int | None = Query(None),
     academic_year_id: int | None = Query(None),
     linked_year_only: bool = Query(False),
-    export_format: str = Query("pdf", alias="format", pattern="^(pdf|xlsx)$"),
+    export_format: str = Query("pdf", alias="format", pattern="^(pdf|xlsx|csv)$"),
     current_user: TokenData = Depends(get_current_user),
     can_read_all: bool = has_permission("payments:read:all"),
     _: None = require_permission("payments:read"),
@@ -260,6 +275,9 @@ async def export_payments(
         status=status_filter,
         method=method,
         funding_organization_id=funding_organization_id,
+        class_id=class_id,
+        student_id=student_id,
+        enrollment_id=enrollment_id,
         date_from=date_from,
         date_to=date_to,
         search=search,
@@ -273,6 +291,16 @@ async def export_payments(
         ),
     )
     jour = date.today().isoformat()
+    if export_format == "csv":
+        return await binary_response(
+            lambda: payments_journal_service.get_journal_csv(
+                db, filters=filters, restricted=not can_read_all
+            ),
+            filename=f"journal-imputations-{jour}.csv",
+            media_type="text/csv; charset=utf-8",
+            error_context="journal des imputations (CSV)",
+            disposition="attachment",
+        )
     if export_format == "xlsx":
         return await binary_response(
             lambda: payments_journal_service.get_journal_xlsx(
