@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-07T19:35:36Z",
+  "generated_at": "2026-12-07T20:12:31Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -1394,6 +1394,14 @@
               "comptable",
               "direction",
               "administration"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Réimputation d'un versement : l'écran affiche aussitôt la nouvelle répartition, et n'annonce plus une erreur alors que le déplacement a été enregistré",
+            "audience": [
+              "caissier",
+              "comptable"
             ],
             "pull_request": 584
           },
