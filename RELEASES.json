@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-07T18:48:51Z",
+  "generated_at": "2026-12-07T19:35:36Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -3252,6 +3252,13 @@
           },
           {
             "text": "Génération des PDF officiels durcie : le moteur ne traite plus les images au format EPS",
+            "audience": [
+              "devops"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Les documents officiels n'utilisent que les images téléversées dans l'application, jamais un autre fichier du serveur",
             "audience": [
               "devops"
             ],

@@ -253,6 +253,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Le journal d'audit et le courriel de traçabilité disent maintenant ce qu'est devenu le compte : « fiche supprimée, accès révoqué » n'est pas la même information que « fiche supprimée » *(admin, directeur)*
 - Une saisie contenant un saut de ligne ne peut plus fabriquer de fausses entrées dans les journaux du serveur : chaque événement reste sur une seule ligne *(devops)*
 - Génération des PDF officiels durcie : le moteur ne traite plus les images au format EPS *(devops)*
+- Les documents officiels n'utilisent que les images téléversées dans l'application, jamais un autre fichier du serveur *(devops)*
 - Le serveur refuse désormais toute clé de signature des jetons qui ressemble à une clé publique *(devops)*
 - Dépendances mises à jour pour corriger des failles connues, sans changement visible pour les utilisateurs *(devops)*
 
