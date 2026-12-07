@@ -1,129 +1,126 @@
-"""Service inscriptions — logique métier CRUD + frais automatiques."""
+"""Service inscriptions — création, lecture, modification, réinscription.
+
+La corbeille vit dans `enrollment_archive`, les frais dans `enrollment_fees`,
+l'inscription couplée élève + inscription dans `enrollment_with_student`, les
+options facultatives dans `enrollment_options` : ce fichier portait cinq sujets
+sans rapport, et plus personne ne le relisait en entier.
+"""
 
 import logging
+from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditAction, audit_log
-from app.core.exceptions import BusinessValidationError, NotFoundError
-from app.core.security import hash_password
-from app.models.academic import AcademicYear, Class, SchoolSettings
-from app.models.enrollment import Enrollment, EnrollmentStatus, StudentOption
-from app.models.fee import EnrollmentFee, FeeCategory, FeeVariant, OptionalFeeOption
-from app.models.user import Parent, ParentStudent, Student, User, UserRoleEnum
+from app.core.exceptions import BusinessValidationError, NotFoundError, PermissionDeniedError
+from app.models.enrollment import EnrollmentStatus
 from app.repositories import enrollment_repository as repo
 from app.schemas.enrollment import (
+    AssignmentCountsResponse,
     EnrollmentCreate,
     EnrollmentListResponse,
     EnrollmentResponse,
     EnrollmentUpdate,
-    EnrollmentWithStudentCreate,
-    FeeVariantResponse,
     ReEnrollmentCreate,
 )
-from app.services.matricule_service import generate_enrollment_number
+from app.schemas.enrollment_profile import PROFILE_FIELDS
+from app.services import (
+    enrollment_arrears,
+    enrollment_fees,
+    enrollment_profile,
+    enrollment_validation,
+)
+from app.services import enrollment_creation_steps as steps
+
+# Réexporté : la cloche de la caisse sonne désormais depuis
+# `enrollment_creation_steps`, mais les tests la remplacent par ce chemin-ci.
+# C'est le même module, donc le même remplacement.
+from app.services import enrollment_notifications as enrollment_notifications
+from app.services.enrollment_arrears import ArrearsClearance
+from app.services.enrollment_mapper import to_enrollment_response as _to_response
+
+# Réexportée : l'inscription couplée vit dans son module, mais le seed de démo
+# et les tests l'appellent encore par ce nom-ci.
+from app.services.enrollment_with_student import create_enrollment_with_student
+
+__all__ = [
+    "create_enrollment",
+    "create_enrollment_with_student",
+    "get_enrollment",
+    "assignment_counts",
+    "list_enrollments",
+    "re_enroll_student",
+    "update_enrollment",
+]
 
 logger = logging.getLogger(__name__)
 
 _VALID_STATUSES = {s.value for s in EnrollmentStatus}
-
-
-def _to_response(enrollment: Enrollment) -> EnrollmentResponse:
-    """Convertit un Enrollment ORM en EnrollmentResponse."""
-    academic_year_name = (
-        enrollment.academic_year.name
-        if enrollment.academic_year
-        else str(enrollment.academic_year_id)
-    )
-    fee_variant_id: int | None = None
-    if enrollment.enrollment_fees:
-        fee_variant_id = enrollment.enrollment_fees[0].fee_variant_id
-
-    return EnrollmentResponse(
-        id=enrollment.id,
-        student_id=enrollment.student_id,
-        class_id=enrollment.class_id,
-        academic_year_id=enrollment.academic_year_id,
-        academic_year_name=academic_year_name,
-        status=enrollment.status,
-        fee_variant_id=fee_variant_id,
-        notes=enrollment.notes,
-        created_by=enrollment.created_by,
-        created_at=enrollment.created_at,
-        updated_at=enrollment.updated_at,
-        student_first_name=enrollment.student.first_name if enrollment.student else None,
-        student_last_name=enrollment.student.last_name if enrollment.student else None,
-        class_name=enrollment.class_.name if enrollment.class_ else None,
-    )
+#: Filtre d'écran « À valider » : prospect + en_validation, la queue du jour.
+_FILTRE_STATUTS = _VALID_STATUSES | {"a_valider"}
 
 
 async def create_enrollment(
     db: AsyncSession,
     data: EnrollmentCreate,
     created_by: int,
+    *,
+    arrears: ArrearsClearance,
 ) -> EnrollmentResponse:
-    """Crée une inscription et le frais associé si fee_variant_id fourni."""
+    """Crée une inscription et le frais associé si fee_variant_id fourni.
+
+    `arrears` dit ce que l'appelant a le droit de faire, et de voir, face à une
+    ardoise d'un exercice révolu. Il se résout au routeur — trois permissions
+    lues en base — et se passe toujours explicitement : ce service ne connaît
+    ni rôle ni slug, et un garde dont l'oubli est permissif n'est pas un garde.
+    """
     # Valider que l'année scolaire existe (hors transaction — lecture seule)
-    academic_year = await repo.get_academic_year_by_id(db, data.academic_year_id)
-    if academic_year is None:
-        raise BusinessValidationError(f"AcademicYear {data.academic_year_id} not found")
+    academic_year = await steps.resolve_academic_year(db, data.academic_year_id)
 
-    # Tout dans une seule transaction avec FOR UPDATE pour éviter les race conditions
+    # Porte de paiement — AVANT la transaction, et ce n'est pas un détail : le
+    # garde n'a pas le droit de commettre au milieu d'un `begin_nested()`, il
+    # validerait la moitié d'une inscription. Il lit, et laisse sa ligne de
+    # journal au commit de `finish_creation`.
+    await enrollment_arrears.ensure_enrollable(
+        db,
+        student_id=data.student_id,
+        year=academic_year,
+        actor_id=created_by,
+        clearance=arrears,
+    )
+
+    # Tout dans une seule transaction, classe verrouillée (FOR UPDATE) contre
+    # les inscriptions concurrentes.
     async with db.begin_nested():
-        # Garde capacité classe — FOR UPDATE verrouille la ligne pour éviter la race condition
-        class_ = await repo.get_class_by_id_for_update(db, data.class_id)
-        if class_ is None:
-            raise BusinessValidationError(f"Class {data.class_id} not found")
-        enrolled_count = await repo.count_active_enrollments_for_class(db, data.class_id)
-        if enrolled_count >= class_.max_students:
-            raise BusinessValidationError(
-                f"Class {data.class_id} is full ({class_.max_students} students max)"
-            )
-
-        # Garde doublon dans la transaction
-        existing = await repo.get_active_enrollment(db, data.student_id, data.academic_year_id)
-        if existing is not None:
-            raise BusinessValidationError(
-                f"Student {data.student_id} already has an active enrollment for this academic year"
-            )
-
-        enrollment = await repo.create_enrollment(
+        await steps.ensure_class_has_room(db, data.class_id, data.academic_year_id)
+        await _ensure_no_active_enrollment(db, data.student_id, data.academic_year_id)
+        enrollment = await steps.insert_enrollment(
+            db, data, student_id=data.student_id, year=academic_year, created_by=created_by
+        )
+        await steps.attach_fees(
             db,
-            student_id=data.student_id,
-            class_id=data.class_id,
-            academic_year_id=data.academic_year_id,
+            enrollment,
+            fee_variant_id=data.fee_variant_id,
+            in_kind_deposits=data.in_kind_deposits,
             created_by=created_by,
-            notes=data.notes,
+        )
+        await steps.audit_creation(
+            db, enrollment, data.model_dump(mode="json"), created_by=created_by
         )
 
-        # Créer un enrollment_fee explicite si fee_variant_id fourni (rétrocompat)
-        if data.fee_variant_id is not None:
-            await repo.create_enrollment_fee(
-                db,
-                enrollment_id=enrollment.id,
-                fee_variant_id=data.fee_variant_id,
-            )
+    return await steps.finish_creation(db, enrollment.id, created_by=created_by)
 
-        # Auto-créer les enrollment_fees pour tous les frais obligatoires
-        await _create_mandatory_enrollment_fees(db, enrollment.id, data.class_id)
 
-        await audit_log(
-            db,
-            entity_type="enrollment",
-            action=AuditAction.CREATE,
-            user_id=created_by,
-            entity_id=enrollment.id,
-            new_values=data.model_dump(),
+async def _ensure_no_active_enrollment(
+    db: AsyncSession, student_id: int, academic_year_id: int
+) -> None:
+    """Garde doublon, dans la transaction : une inscription vivante par élève et par année."""
+    existing = await repo.get_active_enrollment(db, student_id, academic_year_id)
+    if existing is not None:
+        raise BusinessValidationError(
+            f"Student {student_id} already has an active enrollment for this academic year"
         )
-
-    await db.commit()
-
-    refreshed = await repo.get_enrollment_by_id(db, enrollment.id)
-    if refreshed is None:
-        raise NotFoundError("Enrollment", enrollment.id)
-    return _to_response(refreshed)
 
 
 async def list_enrollments(
@@ -134,13 +131,16 @@ async def list_enrollments(
     status: str | None = None,
     academic_year_id: int | None = None,
     search: str | None = None,
+    assignment: str | None = None,
     page: int = 1,
     size: int = 20,
 ) -> EnrollmentListResponse:
     """Retourne une page d'inscriptions."""
-    # Valider le filtre status
-    if status is not None and status not in _VALID_STATUSES:
-        raise BusinessValidationError(f"Invalid status '{status}'. Valid: {_VALID_STATUSES}")
+    _check_status(status)
+    if assignment is not None and assignment not in repo.ASSIGNMENT_FILTERS:
+        raise BusinessValidationError(
+            f"Invalid assignment '{assignment}'. Valid: {repo.ASSIGNMENT_FILTERS}"
+        )
 
     enrollments, total = await repo.list_enrollments(
         db,
@@ -149,15 +149,38 @@ async def list_enrollments(
         status=status,
         academic_year_id=academic_year_id,
         search=search,
+        assignment=assignment,
         page=page,
         size=size,
     )
+    en_attente = await enrollment_validation.awaiting_payment(db, (e.id for e in enrollments))
     return EnrollmentListResponse(
-        items=[_to_response(e) for e in enrollments],
+        items=[_to_response(e, awaiting_payment=e.id in en_attente) for e in enrollments],
         total=total,
         page=page,
         size=size,
     )
+
+
+def _check_status(status: str | None) -> None:
+    if status is not None and status not in _FILTRE_STATUTS:
+        raise BusinessValidationError(f"Invalid status '{status}'. Valid: {_FILTRE_STATUTS}")
+
+
+async def assignment_counts(
+    db: AsyncSession,
+    *,
+    class_id: int | None = None,
+    status: str | None = None,
+    academic_year_id: int | None = None,
+    search: str | None = None,
+) -> AssignmentCountsResponse:
+    """Totaux des pastilles « Affectation » pour les filtres de la liste."""
+    _check_status(status)
+    counts = await repo.assignment_counts(
+        db, class_id=class_id, status=status, academic_year_id=academic_year_id, search=search
+    )
+    return AssignmentCountsResponse(**counts)
 
 
 async def get_enrollment(db: AsyncSession, enrollment_id: int) -> EnrollmentResponse:
@@ -165,7 +188,8 @@ async def get_enrollment(db: AsyncSession, enrollment_id: int) -> EnrollmentResp
     enrollment = await repo.get_enrollment_by_id(db, enrollment_id)
     if enrollment is None:
         raise NotFoundError("Enrollment", enrollment_id)
-    return _to_response(enrollment)
+    en_attente = await enrollment_validation.awaiting_payment(db, [enrollment_id])
+    return _to_response(enrollment, awaiting_payment=enrollment_id in en_attente)
 
 
 async def update_enrollment(
@@ -173,52 +197,43 @@ async def update_enrollment(
     enrollment_id: int,
     data: EnrollmentUpdate,
     updated_by: int,
+    *,
+    peut_valider: bool = False,
 ) -> EnrollmentResponse:
-    """Met à jour une inscription (patch partiel). Si class_id change, régénère les frais."""
+    """Met à jour une inscription (patch partiel). Classe, profil ou affectation : régénère les frais.
+
+    Passer le statut à « valide » est une validation, et passe par elle :
+    même droit (`peut_valider`, lu par la route), même garde de versement,
+    même refus des statuts terminaux, même trace au journal. Le formulaire
+    d'édition renvoie le statut à chaque enregistrement : un statut déjà
+    « valide » n'est pas une transition, et n'exige rien.
+    """
     enrollment = await repo.get_enrollment_by_id(db, enrollment_id)
     if enrollment is None:
         raise NotFoundError("Enrollment", enrollment_id)
-
-    old_values = {
-        "status": enrollment.status,
-        "notes": enrollment.notes,
-        "class_id": enrollment.class_id,
-    }
-    class_changed = data.class_id is not None and data.class_id != enrollment.class_id
+    plan = _plan_edit(enrollment, data, peut_valider=peut_valider)
 
     async with db.begin_nested():
-        # Si changement de classe, vérifier existence et capacité
-        if class_changed:
-            new_class = await repo.get_class_by_id_for_update(db, data.class_id)
-            if new_class is None:
-                raise BusinessValidationError(f"Class {data.class_id} not found")
-            enrolled_count = await repo.count_active_enrollments_for_class(db, data.class_id)
-            if enrolled_count >= new_class.max_students:
-                raise BusinessValidationError(
-                    f"Class {data.class_id} is full ({new_class.max_students} students max)"
-                )
+        if plan.class_changed:
+            await steps.ensure_class_has_room(db, data.class_id, enrollment.academic_year_id)
+        await _write_edit(db, enrollment, data, plan)
 
-        await repo.update_enrollment(
-            db,
-            enrollment,
-            status=data.status,
-            notes=data.notes,
-            class_id=data.class_id,
-        )
+        # Régénérer les frais obligatoires si la classe, le profil ou
+        # l'affectation a changé : chacun décide du tarif appliqué.
+        if plan.regenerates_fees:
+            await enrollment_fees.regenerate_enrollment_fees(
+                db, enrollment_id, regenerated_by=updated_by
+            )
+        if plan.class_changed:
+            await enrollment_profile.clear_lv2_if_class_forbids_it(db, enrollment, actor=updated_by)
 
-        # Régénérer les frais obligatoires si la classe a changé
-        if class_changed:
-            await regenerate_enrollment_fees(db, enrollment_id, regenerated_by=updated_by)
+        # Après la régénération : la garde de versement lit la grille de frais
+        # que l'inscription aura réellement, pas celle d'avant la modification.
+        if plan.validation:
+            await enrollment_validation.appliquer_validation(db, enrollment, updated_by)
 
-        await audit_log(
-            db,
-            entity_type="enrollment",
-            action=AuditAction.UPDATE,
-            user_id=updated_by,
-            entity_id=enrollment_id,
-            old_values=old_values,
-            new_values=data.model_dump(exclude_none=True),
-        )
+        if plan.champs:
+            await _audit_edit(db, enrollment_id, data, plan, updated_by)
 
     await db.commit()
 
@@ -228,222 +243,119 @@ async def update_enrollment(
     return _to_response(refreshed)
 
 
-async def delete_enrollment(
-    db: AsyncSession,
-    enrollment_id: int,
-    deleted_by: int,
+@dataclass(frozen=True, slots=True)
+class _EditPlan:
+    """Ce qu'une édition touche, décidé avant toute écriture."""
+
+    #: Passer à « valide » est une validation, qui passe par la sienne.
+    validation: bool
+    #: Les champs à journaliser : le statut n'y est pas s'il valide.
+    champs: frozenset[str]
+    old_values: dict[str, Any]
+    class_changed: bool
+    profil_envoye: bool
+    affectation_envoyee: bool
+    decision_envoyee: bool
+    regenerates_fees: bool
+
+
+def _plan_edit(enrollment: Any, data: EnrollmentUpdate, *, peut_valider: bool) -> _EditPlan:
+    """Lit ce que le client a réellement envoyé, `None` compris.
+
+    `None` est une valeur ici, pas une absence : corriger le profil doit
+    rejouer la grille, sinon la case change et la facture reste celle de
+    l'autre profil. D'où `model_fields_set` et non un test sur la valeur.
+    """
+    validation = (
+        data.status == EnrollmentStatus.VALIDE.value
+        and enrollment.status != EnrollmentStatus.VALIDE
+    )
+    if validation and not peut_valider:
+        raise PermissionDeniedError("enrollments:validate")
+    sent = data.model_fields_set
+    class_changed = data.class_id is not None and data.class_id != enrollment.class_id
+    profil_envoye = "is_new_student" in sent
+    affectation_envoyee = "assignment_status" in sent
+    profil_change = profil_envoye and data.is_new_student != enrollment.is_new_student
+    affectation_change = (
+        affectation_envoyee and data.assignment_status != enrollment.assignment_status
+    )
+    return _EditPlan(
+        validation=validation,
+        champs=frozenset(sent - ({"status"} if validation else set())),
+        old_values={name: getattr(enrollment, name) for name in _EDIT_AUDITED},
+        class_changed=class_changed,
+        profil_envoye=profil_envoye,
+        affectation_envoyee=affectation_envoyee,
+        decision_envoyee="assignment_decision_number" in sent,
+        regenerates_fees=class_changed or profil_change or affectation_change,
+    )
+
+
+#: L'état d'avant que le journal d'une édition garde.
+_EDIT_AUDITED = (
+    "status",
+    "notes",
+    "class_id",
+    "is_new_student",
+    "assignment_status",
+    "assignment_decision_number",
+)
+
+
+async def _write_edit(
+    db: AsyncSession, enrollment: Any, data: EnrollmentUpdate, plan: _EditPlan
 ) -> None:
-    """Supprime une inscription ou lève 404. Bloque si statut valide avec paiements."""
-    enrollment = await repo.get_enrollment_by_id(db, enrollment_id)
-    if enrollment is None:
-        raise NotFoundError("Enrollment", enrollment_id)
-
-    if enrollment.status == EnrollmentStatus.VALIDE and enrollment.enrollment_fees:
-        has_payments = any(ef.payments for ef in enrollment.enrollment_fees)
-        if has_payments:
-            raise BusinessValidationError(
-                "Cannot delete a validated enrollment with existing payments"
-            )
-
-    async with db.begin_nested():
-        await repo.delete_enrollment(db, enrollment)
-        await audit_log(
-            db,
-            entity_type="enrollment",
-            action=AuditAction.DELETE,
-            user_id=deleted_by,
-            entity_id=enrollment_id,
-        )
-
-    await db.commit()
+    """Écrit les champs envoyés ; un champ absent reste intact (`repo.UNSET`)."""
+    await repo.update_enrollment(
+        db,
+        enrollment,
+        status=None if plan.validation else data.status,
+        notes=data.notes,
+        class_id=data.class_id,
+        is_new_student=(data.is_new_student if plan.profil_envoye else repo.UNSET),
+        assignment_status=(data.assignment_status if plan.affectation_envoyee else repo.UNSET),
+        assignment_decision_number=(
+            data.assignment_decision_number if plan.decision_envoyee else repo.UNSET
+        ),
+    )
 
 
-# ---------------------------------------------------------------------------
-# Current academic year helper
-# ---------------------------------------------------------------------------
+async def _audit_edit(
+    db: AsyncSession, enrollment_id: int, data: EnrollmentUpdate, plan: _EditPlan, actor: int
+) -> None:
+    """Journalise ce que le client a REELLEMENT envoyé, nuls compris.
 
-
-async def _get_current_academic_year(db: AsyncSession) -> AcademicYear:
-    """Retourne l'annee scolaire courante ou leve une erreur metier."""
-    stmt = select(AcademicYear).where(AcademicYear.is_current == True)  # noqa: E712
-    result = await db.execute(stmt)
-    year = result.scalar_one_or_none()
-    if not year:
-        raise BusinessValidationError(
-            "Aucune annee academique courante definie. "
-            "Veuillez configurer l'annee courante dans les parametres."
-        )
-    return year
-
-
-# ---------------------------------------------------------------------------
-# Composite enrollment: student + parent + enrollment in one transaction
-# ---------------------------------------------------------------------------
-
-
-async def create_enrollment_with_student(
-    db: AsyncSession,
-    data: EnrollmentWithStudentCreate,
-    created_by: int,
-) -> EnrollmentResponse:
-    """Cree un eleve, un parent optionnel, et une inscription en une transaction."""
-    # Resolve academic year
-    academic_year_id = data.academic_year_id
-    if academic_year_id is None:
-        current = await _get_current_academic_year(db)
-        academic_year_id = current.id
-    else:
-        ay = await repo.get_academic_year_by_id(db, academic_year_id)
-        if ay is None:
-            raise BusinessValidationError(f"AcademicYear {academic_year_id} not found")
-
-    async with db.begin_nested():
-        # Capacity guard
-        class_ = await repo.get_class_by_id_for_update(db, data.class_id)
-        if class_ is None:
-            raise BusinessValidationError(f"Class {data.class_id} not found")
-        enrolled_count = await repo.count_active_enrollments_for_class(db, data.class_id)
-        if enrolled_count >= class_.max_students:
-            raise BusinessValidationError(
-                f"Class {data.class_id} is full ({class_.max_students} students max)"
-            )
-
-        # 1. Create student
-        student = Student(
-            first_name=data.first_name,
-            last_name=data.last_name,
-            birth_date=data.birth_date,
-            genre=data.genre,
-            enrollment_number=data.enrollment_number,
-        )
-        db.add(student)
-        await db.flush()
-
-        # Auto-generate enrollment number if pattern configured and none provided
-        if not data.enrollment_number:
-            settings_result = await db.execute(select(SchoolSettings).limit(1))
-            school = settings_result.scalar_one_or_none()
-            if school and school.enrollment_number_pattern:
-                enrollment_num = await generate_enrollment_number(
-                    db,
-                    school,
-                    class_data=class_,
-                )
-                student.enrollment_number = enrollment_num
-                await db.flush()
-            else:
-                raise BusinessValidationError(
-                    "Le matricule est obligatoire. "
-                    "Configurez un pattern automatique ou saisissez-le manuellement."
-                )
-
-        # 2. Create parent if provided
-        if data.parent:
-            parent_user_id = None
-
-            # If email + password provided, create a User account for the parent
-            if data.parent.email and data.parent.password:
-                existing_user = (
-                    await db.execute(select(User).where(User.email == data.parent.email))
-                ).scalar_one_or_none()
-                if existing_user:
-                    raise BusinessValidationError(
-                        f"L'email parent {data.parent.email} est déjà utilisé"
-                    )
-                parent_user = User(
-                    email=data.parent.email,
-                    hashed_password=hash_password(data.parent.password),
-                    role=UserRoleEnum.PARENT,
-                )
-                db.add(parent_user)
-                await db.flush()
-                parent_user_id = parent_user.id
-
-                # Assign parent role via user_roles table
-                from app.models.permission import Role
-                from app.models.permission import UserRole as UserRoleModel
-
-                role_stmt = select(Role).where(Role.name == "parent")
-                role = (await db.execute(role_stmt)).scalar_one_or_none()
-                if role:
-                    db.add(UserRoleModel(user_id=parent_user.id, role_id=role.id))
-                    await db.flush()
-
-            parent = Parent(
-                first_name=data.parent.first_name,
-                last_name=data.parent.last_name,
-                phone=data.parent.phone,
-                email=data.parent.email,
-                user_id=parent_user_id,
-            )
-            db.add(parent)
-            await db.flush()
-            link = ParentStudent(
-                parent_id=parent.id,
-                student_id=student.id,
-                relationship_type=data.parent.relationship_type,
-            )
-            db.add(link)
-            await db.flush()
-
-        # 3. Create enrollment (reuses capacity check done above)
-        enrollment = await repo.create_enrollment(
-            db,
-            student_id=student.id,
-            class_id=data.class_id,
-            academic_year_id=academic_year_id,
-            created_by=created_by,
-            notes=data.notes,
-        )
-
-        # 4. Create enrollment fee if variant provided (rétrocompat)
-        if data.fee_variant_id is not None:
-            await repo.create_enrollment_fee(
-                db,
-                enrollment_id=enrollment.id,
-                fee_variant_id=data.fee_variant_id,
-            )
-
-        # 5. Auto-créer les enrollment_fees pour tous les frais obligatoires
-        await _create_mandatory_enrollment_fees(db, enrollment.id, data.class_id)
-
-        await audit_log(
-            db,
-            entity_type="enrollment",
-            action=AuditAction.CREATE,
-            user_id=created_by,
-            entity_id=enrollment.id,
-            new_values={
-                "student_name": f"{data.first_name} {data.last_name}",
-                "with_student": True,
-                "class_id": data.class_id,
-                "academic_year_id": academic_year_id,
-            },
-        )
-
-    await db.commit()
-
-    refreshed = await repo.get_enrollment_by_id(db, enrollment.id)
-    if refreshed is None:
-        raise NotFoundError("Enrollment", enrollment.id)
-    return _to_response(refreshed)
+    `exclude_none` écartait les champs remis à null, or c'est précisément le
+    geste qui remet le profil à « non tranché » et régénère toute la grille de
+    frais : le journal ne gardait aucune trace de la seule action qui explique
+    pourquoi la dette d'une famille a changé. `mode="json"` parce que la
+    colonne d'audit est du JSON.
+    """
+    await audit_log(
+        db,
+        entity_type="enrollment",
+        action=AuditAction.UPDATE,
+        user_id=actor,
+        entity_id=enrollment_id,
+        old_values=plan.old_values,
+        new_values=data.model_dump(include=set(plan.champs), mode="json"),
+    )
 
 
 async def re_enroll_student(
     db: AsyncSession,
     data: ReEnrollmentCreate,
     created_by: int,
+    *,
+    arrears: ArrearsClearance,
 ) -> EnrollmentResponse:
-    """Re-inscrit un eleve existant dans une nouvelle classe/annee."""
-    # Resolve academic year
-    academic_year_id = data.academic_year_id
-    if academic_year_id is None:
-        current = await _get_current_academic_year(db)
-        academic_year_id = current.id
-    else:
-        ay = await repo.get_academic_year_by_id(db, academic_year_id)
-        if ay is None:
-            raise BusinessValidationError(f"AcademicYear {academic_year_id} not found")
+    """Re-inscrit un eleve existant dans une nouvelle classe/annee.
+
+    Aucun garde ici : ce chemin délègue à `create_enrollment`, qui le porte. Il
+    se contente de lui transmettre ce que le routeur a résolu.
+    """
+    academic_year_id = (await steps.resolve_academic_year(db, data.academic_year_id)).id
 
     # Use existing create_enrollment logic (handles capacity + duplicate guard)
     enrollment_data = EnrollmentCreate(
@@ -452,301 +364,7 @@ async def re_enroll_student(
         academic_year_id=academic_year_id,
         fee_variant_id=data.fee_variant_id,
         notes=data.notes,
+        in_kind_deposits=data.in_kind_deposits,
+        **data.model_dump(include=set(PROFILE_FIELDS)),
     )
-    return await create_enrollment(db, enrollment_data, created_by=created_by)
-
-
-# ---------------------------------------------------------------------------
-# Mandatory fee variants helper
-# ---------------------------------------------------------------------------
-
-
-async def _get_mandatory_fee_variants(
-    db: AsyncSession,
-    class_id: int,
-) -> list[FeeVariant]:
-    """Retourne les FeeVariants obligatoires applicables à une classe.
-
-    Résout par level_id + series_id + academic_year_id de la classe,
-    filtrés aux catégories is_mandatory=True.
-    """
-    stmt = select(Class).where(Class.id == class_id)
-    result = await db.execute(stmt)
-    class_ = result.scalar_one_or_none()
-    if class_ is None:
-        raise BusinessValidationError(f"Class {class_id} not found")
-
-    if class_.series_id:
-        series_condition = or_(
-            FeeVariant.series_id == class_.series_id,
-            FeeVariant.series_id.is_(None),
-        )
-    else:
-        series_condition = FeeVariant.series_id.is_(None)
-
-    stmt = (
-        select(FeeVariant)
-        .join(FeeCategory, FeeVariant.fee_category_id == FeeCategory.id)
-        .where(
-            FeeVariant.academic_year_id == class_.academic_year_id,
-            FeeVariant.level_id == class_.level_id,
-            series_condition,
-            FeeCategory.is_mandatory == True,  # noqa: E712
-        )
-    )
-    rows = (await db.execute(stmt)).scalars().all()
-    return list(rows)
-
-
-async def _create_mandatory_enrollment_fees(
-    db: AsyncSession,
-    enrollment_id: int,
-    class_id: int,
-) -> None:
-    """Crée les EnrollmentFee pour tous les frais obligatoires d'une classe.
-
-    Idempotent : ne crée pas de doublons si un enrollment_fee existe déjà
-    pour un fee_variant donné.
-    """
-    variants = await _get_mandatory_fee_variants(db, class_id)
-    if not variants:
-        return
-
-    # Récupérer les fee_variant_ids déjà liés à cette inscription
-    existing_stmt = select(EnrollmentFee.fee_variant_id).where(
-        EnrollmentFee.enrollment_id == enrollment_id
-    )
-    existing_ids = set((await db.execute(existing_stmt)).scalars().all())
-
-    for variant in variants:
-        if variant.id not in existing_ids:
-            fee = EnrollmentFee(
-                enrollment_id=enrollment_id,
-                fee_variant_id=variant.id,
-                amount=variant.amount,
-            )
-            db.add(fee)
-
-    await db.flush()
-
-
-# ---------------------------------------------------------------------------
-# Regenerate enrollment fees
-# ---------------------------------------------------------------------------
-
-
-async def regenerate_enrollment_fees(
-    db: AsyncSession,
-    enrollment_id: int,
-    regenerated_by: int,
-) -> dict:
-    """Régénère les frais obligatoires d'une inscription.
-
-    1. Supprime les EnrollmentFee sans paiements (safe to replace)
-    2. Conserve ceux avec paiements (données financières intouchables)
-    3. Re-crée les frais obligatoires manquants (idempotent)
-    """
-    enrollment = await repo.get_enrollment_by_id(db, enrollment_id)
-    if enrollment is None:
-        raise NotFoundError("Enrollment", enrollment_id)
-
-    deleted_count = 0
-    kept_count = 0
-
-    for ef in list(enrollment.enrollment_fees):
-        if ef.payments:
-            kept_count += 1
-        else:
-            await db.delete(ef)
-            deleted_count += 1
-
-    await db.flush()
-
-    # Re-créer les frais obligatoires manquants
-    await _create_mandatory_enrollment_fees(db, enrollment_id, enrollment.class_id)
-
-    await audit_log(
-        db,
-        entity_type="enrollment",
-        action=AuditAction.UPDATE,
-        user_id=regenerated_by,
-        entity_id=enrollment_id,
-        new_values={
-            "action": "regenerate_fees",
-            "deleted": deleted_count,
-            "kept_with_payments": kept_count,
-        },
-    )
-
-    return {"deleted": deleted_count, "kept": kept_count}
-
-
-# ---------------------------------------------------------------------------
-# Optional fee subscriptions
-# ---------------------------------------------------------------------------
-
-
-async def subscribe_optional_fee(
-    db: AsyncSession,
-    enrollment_id: int,
-    optional_fee_option_id: int,
-    created_by: int,
-) -> dict:
-    """Souscrit un élève à une option de frais facultatif.
-
-    Crée un StudentOption. Idempotent : si déjà souscrit, retourne l'existant.
-    """
-    enrollment = await repo.get_enrollment_by_id(db, enrollment_id)
-    if enrollment is None:
-        raise NotFoundError("Enrollment", enrollment_id)
-
-    # Vérifier que l'option existe et appartient à la même année scolaire
-    stmt = select(OptionalFeeOption).where(OptionalFeeOption.id == optional_fee_option_id)
-    option = (await db.execute(stmt)).scalar_one_or_none()
-    if option is None:
-        raise NotFoundError("OptionalFeeOption", optional_fee_option_id)
-
-    if option.academic_year_id != enrollment.academic_year_id:
-        raise BusinessValidationError(
-            "L'option de frais n'appartient pas à la même année scolaire que l'inscription"
-        )
-
-    # Vérifier si déjà souscrit (idempotent)
-    existing_stmt = select(StudentOption).where(
-        StudentOption.enrollment_id == enrollment_id,
-        StudentOption.optional_fee_option_id == optional_fee_option_id,
-    )
-    existing = (await db.execute(existing_stmt)).scalar_one_or_none()
-    if existing is not None:
-        return {"id": existing.id, "already_subscribed": True}
-
-    student_option = StudentOption(
-        enrollment_id=enrollment_id,
-        optional_fee_option_id=optional_fee_option_id,
-        quantity=1,
-    )
-    db.add(student_option)
-    await db.flush()
-
-    await audit_log(
-        db,
-        entity_type="student_option",
-        action=AuditAction.CREATE,
-        user_id=created_by,
-        entity_id=student_option.id,
-        new_values={
-            "enrollment_id": enrollment_id,
-            "optional_fee_option_id": optional_fee_option_id,
-        },
-    )
-
-    return {"id": student_option.id, "already_subscribed": False}
-
-
-async def unsubscribe_optional_fee(
-    db: AsyncSession,
-    enrollment_id: int,
-    option_id: int,
-    deleted_by: int,
-) -> None:
-    """Désinscrit un élève d'une option de frais facultatif.
-
-    Supprime le StudentOption correspondant.
-    """
-    stmt = select(StudentOption).where(
-        StudentOption.enrollment_id == enrollment_id,
-        StudentOption.optional_fee_option_id == option_id,
-    )
-    student_option = (await db.execute(stmt)).scalar_one_or_none()
-    if student_option is None:
-        raise NotFoundError("StudentOption", option_id)
-
-    option_id_for_audit = student_option.id
-    await db.delete(student_option)
-    await db.flush()
-
-    await audit_log(
-        db,
-        entity_type="student_option",
-        action=AuditAction.DELETE,
-        user_id=deleted_by,
-        entity_id=option_id_for_audit,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Fee variant resolution by class
-# ---------------------------------------------------------------------------
-
-
-async def get_applicable_fee_variants(
-    db: AsyncSession,
-    class_id: int,
-) -> list[FeeVariantResponse]:
-    """Retourne les fee variants applicables pour une classe donnée.
-
-    Frais obligatoires : filtrés par level_id + series_id + academic_year_id.
-    Frais optionnels : level_id NULL (globaux) OU matching level — les frais
-    optionnels comme la cantine sont un prix fixe, pas lié au niveau.
-    """
-    stmt = select(Class).where(Class.id == class_id)
-    result = await db.execute(stmt)
-    class_ = result.scalar_one_or_none()
-    if class_ is None:
-        raise BusinessValidationError(f"Class {class_id} not found")
-
-    # Series condition: exact match OR NULL (applicable à tout le niveau)
-    if class_.series_id:
-        series_condition = or_(
-            FeeVariant.series_id == class_.series_id,
-            FeeVariant.series_id.is_(None),
-        )
-    else:
-        series_condition = FeeVariant.series_id.is_(None)
-
-    # Level condition: exact match for mandatory, OR NULL for optional (global fees)
-    level_condition = or_(
-        FeeVariant.level_id == class_.level_id,
-        FeeVariant.level_id.is_(None),
-    )
-
-    stmt = (
-        select(FeeVariant)
-        .join(FeeCategory, FeeVariant.fee_category_id == FeeCategory.id)
-        .options(selectinload(FeeVariant.category))
-        .where(
-            or_(
-                # Mandatory: must match academic_year + level + series
-                and_(
-                    FeeCategory.is_mandatory,
-                    FeeVariant.academic_year_id == class_.academic_year_id,
-                    FeeVariant.level_id == class_.level_id,
-                    series_condition,
-                ),
-                # Optional: match academic_year, level NULL (global) or matching
-                and_(
-                    not FeeCategory.is_mandatory,
-                    FeeVariant.academic_year_id == class_.academic_year_id,
-                    level_condition,
-                    series_condition,
-                ),
-            )
-        )
-        .order_by(FeeCategory.is_mandatory.desc(), FeeVariant.fee_category_id, FeeVariant.id)
-    )
-    rows = (await db.execute(stmt)).scalars().all()
-
-    return [
-        FeeVariantResponse(
-            id=fv.id,
-            fee_category_id=fv.fee_category_id,
-            category_name=fv.category.name if fv.category else str(fv.fee_category_id),
-            is_mandatory=fv.category.is_mandatory if fv.category else True,
-            level_id=fv.level_id,
-            series_id=fv.series_id,
-            academic_year_id=fv.academic_year_id,
-            amount=fv.amount,
-            description=fv.description,
-        )
-        for fv in rows
-    ]
+    return await create_enrollment(db, enrollment_data, created_by=created_by, arrears=arrears)

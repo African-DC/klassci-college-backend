@@ -2,7 +2,9 @@
 
 from datetime import time
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.schedule_event import ScheduleEventResponse
 
 # ---------------------------------------------------------------------------
 # Classes
@@ -44,6 +46,7 @@ class TeacherScheduleSlot(BaseModel):
 class TeacherScheduleResponse(BaseModel):
     items: list[TeacherScheduleSlot]
     total: int
+    events: list[ScheduleEventResponse] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -60,8 +63,58 @@ class ClassAverageItem(BaseModel):
     average: float | None
 
 
+class TeacherNextCourse(BaseModel):
+    """Prochain créneau de cours à venir pour l'enseignant."""
+
+    subject_name: str
+    class_name: str
+    start_time: str  # "HH:MM"
+    end_time: str
+    room: str | None = None
+
+
+class TeacherUpcomingEval(BaseModel):
+    """Évaluation à venir (ou récente non saisie) pour le hero du dashboard."""
+
+    id: int
+    title: str
+    type: str
+    date: str  # ISO date YYYY-MM-DD
+    class_id: int
+    class_name: str
+    subject_name: str
+    graded_students: int
+    total_students: int
+
+
 class TeacherDashboardStats(BaseModel):
+    """Contrat consommé par /teacher/dashboard côté FE.
+
+    Voir `klassci-frontend/lib/contracts/teacher-portal.ts:TeacherDashboardSchema`.
+    """
+
+    teacher_name: str
     total_classes: int
     total_students: int
-    upcoming_evaluations: int
-    class_averages: list[ClassAverageItem]
+    next_course: TeacherNextCourse | None = None
+    upcoming_evaluations: list[TeacherUpcomingEval]
+    current_academic_year: str | None = None
+
+
+class TeacherRosterStudent(BaseModel):
+    """Un élève de la classe, pour l'appel enseignant."""
+
+    student_id: int
+    first_name: str
+    last_name: str
+    matricule: str | None = None
+    photo_url: str | None = None
+
+
+class TeacherClassRosterResponse(BaseModel):
+    """Liste des élèves inscrits d'une classe assignée à l'enseignant."""
+
+    class_id: int
+    class_name: str
+    academic_year_id: int
+    students: list[TeacherRosterStudent]

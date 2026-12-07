@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,9 @@ from app.models.fee import EnrollmentFee, EnrollmentFeeStatus
 from app.models.grade import Evaluation, Grade
 from app.models.timetable import DayOfWeek, TimetableSlot
 from app.models.user import StaffProfile, Student, TeacherProfile, User
+from app.repositories.enrollment_headcount import counted_in_headcount, current_year_enrollment
+from app.schemas.admin import AdminSummaryResponse
+from app.services import admin_service
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -36,6 +39,19 @@ class DashboardStatsResponse(BaseModel):
     enrollment_pending: int
 
 
+@router.get("/summary", response_model=AdminSummaryResponse)
+async def get_admin_summary(
+    academic_year_id: int | None = Query(
+        None, ge=1, description="Année des inscriptions comptées ; l'année en cours par défaut"
+    ),
+    _: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> AdminSummaryResponse:
+    """Agrégats KPI (classes, acteurs, salles, matières, inscriptions) calculés
+    en SQL — corrects quelle que soit la volumétrie (pas de cap pagination)."""
+    return await admin_service.get_admin_summary(db, academic_year_id)
+
+
 @router.get("/stats", response_model=DashboardStatsResponse)
 async def get_dashboard_stats(
     _: TokenData = Depends(get_current_user),
@@ -49,21 +65,21 @@ async def get_dashboard_stats(
     validated_sq = (
         select(func.count())
         .select_from(Enrollment)
-        .where(Enrollment.status == EnrollmentStatus.VALIDE)
+        .where(counted_in_headcount())
         .correlate(None)
         .scalar_subquery()
     )
     prospect_sq = (
         select(func.count())
         .select_from(Enrollment)
-        .where(Enrollment.status == EnrollmentStatus.PROSPECT)
+        .where(current_year_enrollment(EnrollmentStatus.PROSPECT))
         .correlate(None)
         .scalar_subquery()
     )
     pending_enroll_sq = (
         select(func.count())
         .select_from(Enrollment)
-        .where(Enrollment.status == EnrollmentStatus.EN_VALIDATION)
+        .where(current_year_enrollment(EnrollmentStatus.EN_VALIDATION))
         .correlate(None)
         .scalar_subquery()
     )
@@ -107,7 +123,9 @@ async def get_dashboard_stats(
     pending_enroll = row.pending_enroll or 0
 
     return DashboardStatsResponse(
-        enrolled_students=validated + prospect + pending_enroll,
+        # L'effectif déclaré : les dossiers en validation et les prospects
+        # ne sont pas encore des élèves inscrits (voir enrollment_headcount).
+        enrolled_students=validated,
         pending_payments=row.pending or 0,
         courses_today=row.courses or 0,
         alerts=row.alerts or 0,

@@ -5,6 +5,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_permission
+from app.routers._pdf_helpers import pdf_response
 from app.schemas.timetable import (
     GenerateTimetableRequest,
     GenerateTimetableResponse,
@@ -12,11 +13,13 @@ from app.schemas.timetable import (
     TeacherAvailabilityCreate,
     TeacherAvailabilityResponse,
     TeacherAvailabilityUpdate,
+    TeacherWeekResponse,
+    TimetableConfigResponse,
     TimetableSlotCreate,
     TimetableSlotResponse,
     TimetableSlotUpdate,
 )
-from app.services import timetable_service
+from app.services import teacher_availability_service, timetable_service
 
 router = APIRouter(prefix="/timetable", tags=["timetable"])
 
@@ -31,7 +34,6 @@ async def list_slots(
     class_id: int | None = Query(None),
     teacher_id: int | None = Query(None),
     academic_year_id: int | None = Query(None),
-    week_offset: int = Query(0),
     _: None = require_permission("timetable:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> list[TimetableSlotResponse]:
@@ -61,6 +63,20 @@ async def generate_timetable(
 ) -> GenerateTimetableResponse:
     """Lance la génération OR-Tools de l'emploi du temps (tâche asynchrone)."""
     return timetable_service.trigger_generate(current_user.tenant_id, data)
+
+
+@router.get("/configuration", response_model=TimetableConfigResponse)
+async def timetable_configuration(
+    _: None = require_permission("timetable:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> TimetableConfigResponse:
+    """Échelle horaire de l'établissement, source de vérité pour la grille."""
+    duration, start, end = await timetable_service._get_timetable_settings(db)
+    return TimetableConfigResponse(
+        slot_duration_minutes=duration,
+        day_start_hour=start,
+        day_end_hour=end,
+    )
 
 
 @router.get("/diagnostic")
@@ -96,18 +112,15 @@ async def auto_generate_timetable(
 @router.get("/export-pdf")
 async def export_timetable_pdf(
     class_id: int = Query(...),
-    week_offset: int = Query(0),
     _: None = require_permission("timetable:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> Response:
     """Export emploi du temps en PDF (A4 paysage)."""
-    pdf_bytes = await timetable_service.export_timetable_pdf(db, class_id)
-    return Response(
-        content=pdf_bytes,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f"attachment; filename=emploi-du-temps-classe-{class_id}.pdf"
-        },
+    return await pdf_response(
+        lambda: timetable_service.export_timetable_pdf(db, class_id),
+        filename=f"emploi-du-temps-classe-{class_id}.pdf",
+        error_context=f"emploi du temps classe {class_id}",
+        disposition="attachment",
     )
 
 
@@ -179,7 +192,12 @@ async def delete_slot(
 
 
 # ---------------------------------------------------------------------------
-# Teacher availability sub-router
+# Disponibilites enseignant, cote administration
+#
+# `timetable:write` et non un role en dur : chez ROSTAN c'est le directeur des
+# etudes qui saisit ce que l'enseignant lui a dit de vive voix, ailleurs c'est
+# le secretariat. L'ecran d'ajout de creneau et la fiche enseignant tapent tous
+# les deux ici.
 # ---------------------------------------------------------------------------
 
 teachers_router = APIRouter(prefix="/teachers", tags=["timetable"])
@@ -194,8 +212,25 @@ async def list_teacher_availabilities(
     _: None = require_permission("timetable:read"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> list[TeacherAvailabilityResponse]:
-    """Retourne les disponibilités d'un enseignant."""
-    return await timetable_service.list_teacher_availabilities(db, teacher_id)
+    """Retourne les plages declarees pour un enseignant."""
+    return await teacher_availability_service.list_for_teacher(db, teacher_id)
+
+
+@teachers_router.get("/{teacher_id}/week", response_model=TeacherWeekResponse)
+async def get_teacher_week(
+    teacher_id: int,
+    academic_year_id: int | None = Query(None),
+    _: None = require_permission("timetable:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> TeacherWeekResponse:
+    """La semaine occupee d'un enseignant : cours ailleurs et plages fermees.
+
+    Sert a montrer l'empechement **avant** le choix de l'horaire, plutot que de
+    le refuser apres coup.
+    """
+    return await teacher_availability_service.week_for_teacher(
+        db, teacher_id, academic_year_id=academic_year_id
+    )
 
 
 @teachers_router.post(
@@ -209,8 +244,8 @@ async def create_teacher_availability(
     _: None = require_permission("timetable:write"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> TeacherAvailabilityResponse:
-    """Déclare une disponibilité pour un enseignant."""
-    return await timetable_service.create_teacher_availability(db, teacher_id, data)
+    """Declare une plage pour un enseignant."""
+    return await teacher_availability_service.create(db, teacher_id, data)
 
 
 availability_router = APIRouter(prefix="/teacher-availabilities", tags=["timetable"])
@@ -226,8 +261,8 @@ async def update_teacher_availability(
     _: None = require_permission("timetable:write"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> TeacherAvailabilityResponse:
-    """Met à jour une disponibilité enseignant (available/preferred)."""
-    return await timetable_service.update_teacher_availability(db, av_id, data)
+    """Rouvre ou referme une plage."""
+    return await teacher_availability_service.update(db, av_id, data)
 
 
 @availability_router.delete("/{av_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -236,5 +271,5 @@ async def delete_teacher_availability(
     _: None = require_permission("timetable:write"),
     db: AsyncSession = Depends(get_tenant_db),
 ) -> None:
-    """Supprime une disponibilité enseignant."""
-    await timetable_service.delete_teacher_availability(db, av_id)
+    """Supprime une plage."""
+    await teacher_availability_service.remove(db, av_id)

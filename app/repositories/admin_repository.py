@@ -1,13 +1,17 @@
 """Repository admin — accès DB pour les entités de base (CRUD)."""
 
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, with_loader_criteria
 
 from app.models.academic import AcademicYear, Class, Level, Room, Series, Subject
-from app.models.permission import Permission, Role, RolePermission
-from app.models.user import Parent, ParentStudent, StaffProfile, Student, TeacherProfile
+from app.models.enrollment import Enrollment, EnrollmentStatus
+from app.models.permission import Permission, Role, RolePermission, UserRole
+from app.models.subject_teacher import SubjectTeacher
+from app.models.user import Parent, ParentStudent, StaffProfile, Student, TeacherProfile, User
+from app.repositories.enrollment_headcount import counted_in_headcount
+from app.repositories.subject_teacher_repository import count_instances_without_teacher
 from app.utils.fuzzy_search import fuzzy_filter_by_name
 
 # ---------------------------------------------------------------------------
@@ -15,8 +19,49 @@ from app.utils.fuzzy_search import fuzzy_filter_by_name
 # ---------------------------------------------------------------------------
 
 
+async def get_current_academic_year_id(db: AsyncSession) -> int | None:
+    """Retourne l'id de l'année scolaire courante (`is_current = true`) ou None."""
+    stmt = select(AcademicYear.id).where(AcademicYear.is_current.is_(True)).limit(1)
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def get_current_academic_year_name(db: AsyncSession) -> str | None:
+    """Retourne le label ("2025-2026") de l'année courante ou None."""
+    stmt = select(AcademicYear.name).where(AcademicYear.is_current.is_(True)).limit(1)
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+def _student_with_current_enrollment_options(current_ay_id: int | None) -> list:
+    """Loader options bornant `Student.enrollments` à l'année courante.
+
+    Single source of truth partagée entre `list_students` et `get_student_by_id` :
+    sans ce eager-load, `_student_to_response` plante avec `MissingGreenlet` quand
+    il lit `s.enrollments` (lazy-load implicite hors greenlet async).
+    """
+    options: list = [selectinload(Student.enrollments).options(selectinload(Enrollment.class_))]
+    if current_ay_id is not None:
+        options.append(
+            with_loader_criteria(
+                Enrollment,
+                Enrollment.academic_year_id == current_ay_id,
+                include_aliases=True,
+            )
+        )
+    return options
+
+
 async def get_student_by_id(db: AsyncSession, student_id: int) -> Student | None:
-    stmt = select(Student).where(Student.id == student_id)
+    """Charge un Student avec son inscription année courante eager-loaded.
+
+    Eager-load obligatoire : tous les callers passent par `_student_to_response`
+    qui lit `s.enrollments` — sans options, MissingGreenlet → 500.
+    """
+    current_ay_id = await get_current_academic_year_id(db)
+    stmt = (
+        select(Student)
+        .where(Student.id == student_id)
+        .options(*_student_with_current_enrollment_options(current_ay_id))
+    )
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
@@ -26,8 +71,24 @@ async def list_students(
     page: int = 1,
     size: int = 20,
     search: str | None = None,
+    class_id: int | None = None,
+    unenrolled_only: bool = False,
 ) -> tuple[list[Student], int]:
+    """Liste paginée des élèves, enrichie de l'inscription année courante.
+
+    Le `with_loader_criteria` borne les `Student.enrollments` chargés à l'année
+    courante uniquement, status `valide`. Combiné à la `UniqueConstraint(student_id,
+    academic_year_id)` sur `enrollments`, on a au plus une enrollment par élève
+    après filtrage — pas besoin de window function ni de tri par updated_at.
+
+    `class_id` filtre les élèves dont l'inscription courante est dans cette classe.
+    `unenrolled_only` filtre les élèves SANS inscription valide cette année.
+    Les deux filtres sont mutuellement exclusifs (422 levée côté service).
+    """
+    current_ay_id = await get_current_academic_year_id(db)
+
     base = select(Student)
+
     if search:
         words = search.strip().split()
         for word in words:
@@ -35,14 +96,53 @@ async def list_students(
             base = base.where(
                 or_(Student.first_name.ilike(pattern), Student.last_name.ilike(pattern))
             )
+
+    # Class filter / unenrolled filter — both go through enrollments.
+    if class_id is not None:
+        # Élève qui a une enrollment valide dans la classe demandée pour l'année courante.
+        if current_ay_id is None:
+            return [], 0  # pas d'année courante → liste vide pour ce filtre
+        base = base.where(
+            Student.enrollments.any(
+                and_(
+                    Enrollment.academic_year_id == current_ay_id,
+                    Enrollment.status == EnrollmentStatus.VALIDE,
+                    Enrollment.archived_at.is_(None),
+                    Enrollment.class_id == class_id,
+                )
+            )
+        )
+    elif unenrolled_only:
+        # Élève dont l'inscription n'est pas même entamée pour l'année
+        # courante. Une inscription en cours de validation compte : elle a
+        # été entamée, et la présenter comme « à inscrire » ferait recommencer
+        # un dossier déjà ouvert.
+        if current_ay_id is None:
+            # Pas d'année courante → tous les élèves sont "non inscrits".
+            pass
+        else:
+            base = base.where(
+                ~Student.enrollments.any(Enrollment.academic_year_id == current_ay_id)
+            )
+
     count_stmt = select(func.count()).select_from(base.subquery())
     total: int = (await db.execute(count_stmt)).scalar() or 0
-    stmt = base.offset((page - 1) * size).limit(size).order_by(Student.id.desc())
+
+    options = _student_with_current_enrollment_options(current_ay_id)
+
+    stmt = (
+        base.options(*options)
+        .order_by(Student.last_name.asc(), Student.first_name.asc())
+        .offset((page - 1) * size)
+        .limit(size)
+    )
     rows = list((await db.execute(stmt)).scalars().all())
 
-    # Fuzzy fallback: if ILIKE found nothing but search was provided
-    if search and total == 0:
-        all_stmt = select(Student).order_by(Student.id.desc())
+    # Fuzzy fallback: si ILIKE n'a rien trouvé, on tente une recherche floue
+    # (sans les filtres class_id / unenrolled_only — c'est volontaire :
+    # l'utilisateur cherche un élève par nom, pas par cohorte).
+    if search and total == 0 and class_id is None and not unenrolled_only:
+        all_stmt = select(Student).options(*options).order_by(Student.last_name.asc())
         all_rows = list((await db.execute(all_stmt)).scalars().all())
         fuzzy_results = fuzzy_filter_by_name(
             all_rows,
@@ -53,6 +153,210 @@ async def list_students(
         return fuzzy_results, len(fuzzy_results)
 
     return rows, total
+
+
+async def get_students_filters(db: AsyncSession) -> dict:
+    """Compte les élèves par cohorte pour la barre de chips.
+
+    Retourne `{ total, by_class: [...], no_current_enrollment_count }`.
+    `by_class` ne liste que les classes ayant au moins 1 inscription valide
+    cette année — pas la peine d'afficher les classes vides comme chip.
+    """
+    current_ay_id = await get_current_academic_year_id(db)
+
+    total_stmt = select(func.count(Student.id))
+    total: int = (await db.execute(total_stmt)).scalar() or 0
+
+    by_class: list[dict] = []
+    no_current = 0
+
+    if current_ay_id is None:
+        # Pas d'année courante → tout le monde est "non inscrit".
+        return {
+            "total": total,
+            "by_class": [],
+            "no_current_enrollment_count": total,
+            "current_academic_year_id": None,
+        }
+
+    # Comptage par classe via JOIN avec enrollments valide année courante.
+    by_class_stmt = (
+        select(
+            Class.id.label("class_id"),
+            Class.name.label("class_name"),
+            func.count(func.distinct(Enrollment.student_id)).label("count"),
+        )
+        .select_from(Enrollment)
+        .join(Class, Enrollment.class_id == Class.id)
+        .where(
+            Enrollment.academic_year_id == current_ay_id,
+            Enrollment.status == EnrollmentStatus.VALIDE,
+            Enrollment.archived_at.is_(None),
+        )
+        .group_by(Class.id, Class.name)
+        .order_by(Class.name.asc())
+    )
+    rows = (await db.execute(by_class_stmt)).all()
+    by_class = [
+        {"class_id": r.class_id, "class_name": r.class_name, "count": r.count} for r in rows
+    ]
+
+    # Élèves dont l'inscription n'est pas même entamée cette année. Le même
+    # prédicat que la liste filtrée : les deux doivent compter la même chose,
+    # sinon la pastille annonce huit élèves et la liste en montre trois.
+    no_current_stmt = select(func.count(Student.id)).where(
+        ~Student.enrollments.any(Enrollment.academic_year_id == current_ay_id)
+    )
+    no_current = (await db.execute(no_current_stmt)).scalar() or 0
+
+    return {
+        "total": total,
+        "by_class": by_class,
+        "no_current_enrollment_count": no_current,
+        "current_academic_year_id": current_ay_id,
+    }
+
+
+def _nonempty(col: object) -> object:
+    """Prédicat 'colonne texte renseignée' (non NULL et non vide)."""
+    return and_(col.isnot(None), col != "")  # type: ignore[union-attr]
+
+
+async def get_admin_summary(db: AsyncSession, academic_year_id: int | None = None) -> dict:
+    """Agrégats serveur pour les bandeaux KPI admin.
+
+    Calculés en SQL (COUNT/SUM/GROUP BY) — corrects quelle que soit la
+    volumétrie, contrairement à un comptage côté client borné par la
+    pagination (`size<=100`).
+    """
+
+    async def _scalar(stmt: object) -> int:
+        return int((await db.execute(stmt)).scalar() or 0)  # type: ignore[arg-type]
+
+    # --- Classes : total, places, inscrits (statuts actifs), classes pleines ---
+    enrolled_subq = (
+        select(
+            Enrollment.class_id.label("class_id"),
+            func.count(Enrollment.id).label("ec"),
+        )
+        .where(counted_in_headcount())
+        .group_by(Enrollment.class_id)
+        .subquery()
+    )
+    classes = {
+        "total": await _scalar(select(func.count(Class.id))),
+        "capacity": await _scalar(select(func.coalesce(func.sum(Class.max_students), 0))),
+        "enrolled": await _scalar(select(func.count(Enrollment.id)).where(counted_in_headcount())),
+        "full": await _scalar(
+            select(func.count(Class.id))
+            .select_from(Class)
+            .join(enrolled_subq, enrolled_subq.c.class_id == Class.id)
+            .where(
+                Class.max_students > 0,
+                enrolled_subq.c.ec > 0.95 * Class.max_students,
+            )
+        ),
+    }
+
+    # --- Enseignants ---
+    teachers_total = await _scalar(select(func.count(TeacherProfile.id)))
+    teachers_with_spec = await _scalar(
+        select(func.count(TeacherProfile.id)).where(_nonempty(TeacherProfile.speciality))
+    )
+    teachers = {
+        "total": teachers_total,
+        "with_speciality": teachers_with_spec,
+        "with_phone": await _scalar(
+            select(func.count(TeacherProfile.id)).where(_nonempty(TeacherProfile.phone))
+        ),
+        "without_speciality": teachers_total - teachers_with_spec,
+    }
+
+    # --- Personnel ---
+    staff_total = await _scalar(select(func.count(StaffProfile.id)))
+    staff_with_position = await _scalar(
+        select(func.count(StaffProfile.id)).where(_nonempty(StaffProfile.position))
+    )
+    staff = {
+        "total": staff_total,
+        "distinct_positions": await _scalar(
+            select(func.count(func.distinct(StaffProfile.position))).where(
+                _nonempty(StaffProfile.position)
+            )
+        ),
+        "with_phone": await _scalar(
+            select(func.count(StaffProfile.id)).where(_nonempty(StaffProfile.phone))
+        ),
+        "without_position": staff_total - staff_with_position,
+    }
+
+    # --- Parents ---
+    parents_total = await _scalar(select(func.count(Parent.id)))
+    parents_with_account = await _scalar(
+        select(func.count(Parent.id)).where(Parent.user_id.isnot(None))
+    )
+    parents = {
+        "total": parents_total,
+        "with_account": parents_with_account,
+        "with_email": await _scalar(select(func.count(Parent.id)).where(_nonempty(Parent.email))),
+        "without_account": parents_total - parents_with_account,
+    }
+
+    # --- Salles ---
+    rooms = {
+        "total": await _scalar(select(func.count(Room.id))),
+        "capacity": await _scalar(select(func.coalesce(func.sum(Room.capacity), 0))),
+        "classrooms": await _scalar(
+            select(func.count(Room.id)).where(Room.room_type == "classroom")
+        ),
+        "classes_without_room": await _scalar(
+            select(func.count(Class.id)).where(Class.room_id.is_(None))
+        ),
+    }
+
+    # --- Matières : catalogue (level_id NULL) vs instances (level_id renseigné) ---
+    subjects = {
+        "unique_names": await _scalar(select(func.count(func.distinct(Subject.name)))),
+        "instances": await _scalar(
+            select(func.count(Subject.id)).where(Subject.level_id.isnot(None))
+        ),
+        "without_teacher": await count_instances_without_teacher(db),
+        "total_hours": await _scalar(
+            select(func.coalesce(func.sum(Subject.hours_per_week), 0)).where(
+                Subject.level_id.isnot(None)
+            )
+        ),
+    }
+
+    # --- Inscriptions : une année, celle demandée ou l'année en cours ---
+    # Mêlées toutes années, elles annonçaient un total que ni la liste (filtrée
+    # sur l'année) ni les statistiques ne retrouvaient.
+    year_id = academic_year_id or await get_current_academic_year_id(db)
+    in_year = select(func.count(Enrollment.id))
+    if year_id is not None:
+        in_year = in_year.where(Enrollment.academic_year_id == year_id)
+    enrollments = {
+        "total": await _scalar(in_year),
+        "valid": await _scalar(in_year.where(Enrollment.status == EnrollmentStatus.VALIDE)),
+        "pending": await _scalar(
+            in_year.where(
+                Enrollment.status.in_((EnrollmentStatus.PROSPECT, EnrollmentStatus.EN_VALIDATION))
+            )
+        ),
+        "closed": await _scalar(
+            in_year.where(Enrollment.status.in_((EnrollmentStatus.REJETE, EnrollmentStatus.ANNULE)))
+        ),
+    }
+
+    return {
+        "classes": classes,
+        "teachers": teachers,
+        "staff": staff,
+        "parents": parents,
+        "rooms": rooms,
+        "subjects": subjects,
+        "enrollments": enrollments,
+    }
 
 
 async def create_student(db: AsyncSession, **kwargs: object) -> Student:
@@ -149,8 +453,16 @@ async def delete_teacher(db: AsyncSession, teacher: TeacherProfile) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _staff_role_load_options():
+    """selectinload user + user_roles + role pour résoudre le rôle RBAC du staff
+    sans MissingGreenlet lors de la sérialisation post-commit."""
+    return selectinload(StaffProfile.user).selectinload(User.roles).selectinload(UserRole.role)
+
+
 async def get_staff_by_id(db: AsyncSession, staff_id: int) -> StaffProfile | None:
-    stmt = select(StaffProfile).where(StaffProfile.id == staff_id)
+    stmt = (
+        select(StaffProfile).where(StaffProfile.id == staff_id).options(_staff_role_load_options())
+    )
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
@@ -171,11 +483,20 @@ async def list_staff(
             )
     count_stmt = select(func.count()).select_from(base.subquery())
     total: int = (await db.execute(count_stmt)).scalar() or 0
-    stmt = base.offset((page - 1) * size).limit(size).order_by(StaffProfile.id.desc())
+    stmt = (
+        base.options(_staff_role_load_options())
+        .offset((page - 1) * size)
+        .limit(size)
+        .order_by(StaffProfile.id.desc())
+    )
     rows = list((await db.execute(stmt)).scalars().all())
 
     if search and total == 0:
-        all_stmt = select(StaffProfile).order_by(StaffProfile.id.desc())
+        all_stmt = (
+            select(StaffProfile)
+            .options(_staff_role_load_options())
+            .order_by(StaffProfile.id.desc())
+        )
         all_rows = list((await db.execute(all_stmt)).scalars().all())
         fuzzy_results = fuzzy_filter_by_name(
             all_rows,
@@ -294,7 +615,6 @@ async def get_class_by_id(db: AsyncSession, class_id: int) -> Class | None:
         .options(
             selectinload(Class.level),
             selectinload(Class.series),
-            selectinload(Class.academic_year),
         )
         .where(Class.id == class_id)
     )
@@ -307,28 +627,29 @@ async def list_classes(
     page: int = 1,
     size: int = 20,
     level_id: int | None = None,
-    academic_year_id: int | None = None,
     search: str | None = None,
 ) -> tuple[list[Class], int]:
     base = select(Class)
     if level_id is not None:
         base = base.where(Class.level_id == level_id)
-    if academic_year_id is not None:
-        base = base.where(Class.academic_year_id == academic_year_id)
     if search:
         pattern = f"%{search}%"
         base = base.where(Class.name.ilike(pattern))
     count_stmt = select(func.count()).select_from(base.subquery())
     total: int = (await db.execute(count_stmt)).scalar() or 0
+    # Tri par ordre pédagogique naturel : 6ème → Terminale, puis A/B/C…
+    # L'ancien tri `Class.id.desc()` exposait les classes en ordre de création,
+    # ce qui plaçait Terminale en haut dans les dropdowns (Mme Diallo inscrit
+    # majoritairement en 6ème à la rentrée — mauvais persona-fit). Bug #23.
     stmt = (
-        base.options(
+        base.outerjoin(Level, Class.level_id == Level.id)
+        .options(
             selectinload(Class.level),
             selectinload(Class.series),
-            selectinload(Class.academic_year),
         )
         .offset((page - 1) * size)
         .limit(size)
-        .order_by(Class.id.desc())
+        .order_by(Level.order.asc(), Class.name.asc())
     )
     rows = (await db.execute(stmt)).scalars().all()
     return list(rows), total
@@ -359,14 +680,15 @@ async def delete_class(db: AsyncSession, cls: Class) -> None:
 # ---------------------------------------------------------------------------
 
 
+_SUBJECT_LOAD_OPTIONS = (
+    selectinload(Subject.level),
+    selectinload(Subject.series),
+    selectinload(Subject.teacher_links).selectinload(SubjectTeacher.teacher),
+)
+
+
 async def get_subject_by_id(db: AsyncSession, subject_id: int) -> Subject | None:
-    stmt = (
-        select(Subject)
-        .options(
-            selectinload(Subject.level), selectinload(Subject.series), selectinload(Subject.teacher)
-        )
-        .where(Subject.id == subject_id)
-    )
+    stmt = select(Subject).options(*_SUBJECT_LOAD_OPTIONS).where(Subject.id == subject_id)
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
@@ -376,10 +698,25 @@ async def list_subjects(
     page: int = 1,
     size: int = 20,
     level_id: int | None = None,
+    class_id: int | None = None,
     search: str | None = None,
 ) -> tuple[list[Subject], int]:
+    # `class_id` filtre les matières enseignées dans cette classe (level + series, avec
+    # null-semantics) en réutilisant le prédicat partagé de curriculum_service.
+    # `level_id` reste un filtre direct sur Subject.level_id, conservé pour la
+    # rétrocompat. Les deux sont mutuellement exclusifs côté service (422).
+    from app.models.academic import Class
+    from app.services.curriculum_service import subject_for_class_predicate
+
     base = select(Subject)
-    if level_id is not None:
+    if class_id is not None:
+        class_obj = await db.get(Class, class_id)
+        if class_obj is None:
+            from app.core.exceptions import NotFoundError
+
+            raise NotFoundError("Class", class_id)
+        base = base.where(subject_for_class_predicate(class_obj))
+    elif level_id is not None:
         base = base.where(Subject.level_id == level_id)
     if search:
         pattern = f"%{search}%"
@@ -387,11 +724,7 @@ async def list_subjects(
     count_stmt = select(func.count()).select_from(base.subquery())
     total: int = (await db.execute(count_stmt)).scalar() or 0
     stmt = (
-        base.options(
-            selectinload(Subject.level),
-            selectinload(Subject.series),
-            selectinload(Subject.teacher),
-        )
+        base.options(*_SUBJECT_LOAD_OPTIONS)
         .offset((page - 1) * size)
         .limit(size)
         .order_by(Subject.name.asc())
@@ -688,3 +1021,22 @@ async def update_room(db: AsyncSession, room: Room, **kwargs: object) -> Room:
 async def delete_room(db: AsyncSession, room: Room) -> None:
     await db.delete(room)
     await db.flush()
+
+
+async def get_archived(db: AsyncSession, model: type, record_id: int) -> object | None:
+    """Lit une fiche même si elle est dans la corbeille.
+
+    Le filtre global masque les fiches archivées à toutes les lectures : sans
+    cette échappée, on ne pourrait ni les restaurer ni les supprimer, autrement
+    dit la corbeille serait un cul-de-sac.
+    """
+    from app.core.archive_filter import INCLUDE_ARCHIVED
+
+    stmt = select(model).where(model.id == record_id)
+    result = await db.execute(stmt.execution_options(**{INCLUDE_ARCHIVED: True}))
+    return result.scalar_one_or_none()
+
+
+async def get_archived_student_by_id(db: AsyncSession, student_id: int) -> Student | None:
+    """Raccourci typé sur `get_archived` pour les élèves."""
+    return await get_archived(db, Student, student_id)  # type: ignore[return-value]

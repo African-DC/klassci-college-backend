@@ -28,6 +28,20 @@ logger = logging.getLogger(__name__)
 
 _REDIS_REFRESH_TTL = settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400  # secondes
 
+# Shared Redis, not a process-local lock. Publish the successor only if the
+# original still belongs to the verified user. NX also protects against an
+# unexpected successor collision; leave the original intact on failure.
+_ROTATE_REFRESH = """
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+    return 0
+end
+if not redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2], 'NX') then
+    return 0
+end
+redis.call('DEL', KEYS[1])
+return 1
+"""
+
 
 def _redis_key(jti: str) -> str:
     return f"rt:{jti}"
@@ -81,9 +95,38 @@ async def login(
             role=user.role,
             first_name=first_name,
             last_name=last_name,
+            must_change_password=user.must_change_password,
         ),
     )
     return response, refresh_token
+
+
+async def change_password(
+    db: AsyncSession,
+    user_id: int,
+    current_password: str,
+    new_password: str,
+) -> None:
+    """Change le mot de passe de l'utilisateur et lève `must_change_password`.
+
+    Utilisé notamment par l'écran de changement forcé à la 1re connexion après
+    création/réinitialisation par un admin.
+    """
+    from app.core.security import hash_password
+
+    user = await get_user_by_id(db, user_id)
+    if not user or not verify_password(current_password, user.hashed_password):
+        raise UnauthorizedError("Mot de passe actuel incorrect")
+    user.hashed_password = hash_password(new_password)
+    user.must_change_password = False
+    await audit_log(
+        db,
+        entity_type="user",
+        action=AuditAction.UPDATE,
+        user_id=user.id,
+        entity_id=user.id,
+    )
+    await db.commit()
 
 
 async def refresh(
@@ -106,7 +149,7 @@ async def refresh(
         raise UnauthorizedError("Token tenant mismatch")
 
     jti = payload.get("jti", "")
-    if not jti or not await redis.exists(_redis_key(jti)):
+    if not isinstance(jti, str) or not jti or not await redis.exists(_redis_key(jti)):
         raise UnauthorizedError("Token de rafraîchissement invalide ou expiré")
 
     try:
@@ -118,13 +161,21 @@ async def refresh(
     if not user or not user.is_active:
         raise UnauthorizedError("Token de rafraîchissement invalide ou expiré")
 
-    # Rotation : révoquer l'ancien JTI, émettre un nouveau
-    await redis.delete(_redis_key(jti))
-
     tenant = payload.get("tenant_id", "")
     new_access = create_access_token(user_id=user.id, tenant_id=tenant, email=user.email)
     new_refresh, new_jti = create_refresh_token(user_id=user.id, tenant_id=tenant)
-    await redis.setex(_redis_key(new_jti), _REDIS_REFRESH_TTL, str(user.id))
+    # EXISTS above is only a cheap early rejection, never an authorization
+    # to rotate. Recheck and exchange atomically after the fresh DB read.
+    rotated = await redis.eval(
+        _ROTATE_REFRESH,
+        2,
+        _redis_key(jti),
+        _redis_key(new_jti),
+        str(user.id),
+        _REDIS_REFRESH_TTL,
+    )
+    if rotated != 1:
+        raise UnauthorizedError("Token de rafraîchissement invalide ou expiré")
 
     return RefreshResponse(access_token=new_access), new_refresh
 

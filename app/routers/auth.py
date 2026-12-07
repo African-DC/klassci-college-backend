@@ -10,12 +10,15 @@ from app.core.exceptions import UnauthorizedError
 from app.core.redis import get_redis
 from app.repositories.user_repository import get_user_by_id, get_user_full_name
 from app.schemas.auth import (
+    ChangePasswordRequest,
     LoginRequest,
     RefreshResponse,
+    SpotlightCapabilityResponse,
     TokenResponse,
     UserMeResponse,
 )
 from app.services import auth_service
+from app.services.spotlight_capability import spotlight_remote_enabled
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -129,3 +132,44 @@ async def me(
         tenant_id=current_user.tenant_id,
         is_active=user.is_active,
     )
+
+
+@router.post("/change-password", status_code=204)
+async def change_password(
+    data: ChangePasswordRequest,
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> None:
+    """Change son propre mot de passe (et lève le flag de changement forcé)."""
+    await auth_service.change_password(
+        db=db,
+        user_id=current_user.user_id,
+        current_password=data.current_password,
+        new_password=data.new_password,
+    )
+
+
+@router.get("/me/permissions", response_model=list[str])
+async def my_permissions(
+    current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> list[str]:
+    """Retourne la liste des slugs de permissions effectives de l'utilisateur courant.
+
+    Utilisé par le FE pour le gating client-side (afficher/masquer les boutons).
+    Le check de sécurité reste côté serveur via require_permission(...).
+    """
+    from app.repositories.permission_repository import list_user_permissions
+
+    return await list_user_permissions(db, current_user.user_id)
+
+
+@router.get("/me/spotlight", response_model=SpotlightCapabilityResponse)
+async def my_spotlight_capability(
+    response: Response,
+    _current_user: TokenData = Depends(get_current_user),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> SpotlightCapabilityResponse:
+    """Read the pilot flag only from the authenticated tenant's database."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return SpotlightCapabilityResponse(remote_enabled=await spotlight_remote_enabled(db))

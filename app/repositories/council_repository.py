@@ -40,6 +40,7 @@ async def get_council_minutes(
         .options(
             selectinload(CouncilMinutes.decisions).selectinload(CouncilStudentDecision.student),
             selectinload(CouncilMinutes.class_),
+            selectinload(CouncilMinutes.academic_year),
         )
     )
     result = await db.execute(stmt)
@@ -56,6 +57,7 @@ async def get_council_minutes_by_id(
         .options(
             selectinload(CouncilMinutes.decisions).selectinload(CouncilStudentDecision.student),
             selectinload(CouncilMinutes.class_),
+            selectinload(CouncilMinutes.academic_year),
         )
     )
     result = await db.execute(stmt)
@@ -203,6 +205,17 @@ async def update_decision_override(
     decision.override_reason = override_reason
     await db.flush()
     return decision
+
+
+async def set_published(
+    db: AsyncSession,
+    council: CouncilMinutes,
+    is_published: bool,
+) -> CouncilMinutes:
+    """Marque le PV comme publie (valide) ou brouillon."""
+    council.is_published = is_published
+    await db.flush()
+    return council
 
 
 async def delete_council_minutes(

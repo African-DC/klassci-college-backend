@@ -4,23 +4,26 @@ import logging
 from datetime import time
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditAction, audit_log
+from app.core.audit_values import frozen
 from app.core.exceptions import BusinessValidationError, ConflictError, NotFoundError
-from app.models.timetable import TeacherAvailability, TimetableSlot
+from app.models.academic import Room
+from app.models.timetable import TimetableSlot
+from app.models.user import TeacherProfile
 from app.repositories import timetable_repository as repo
 from app.schemas.timetable import (
     GenerateTimetableRequest,
     GenerateTimetableResponse,
     TaskStatusResponse,
-    TeacherAvailabilityCreate,
-    TeacherAvailabilityResponse,
-    TeacherAvailabilityUpdate,
     TimetableSlotCreate,
     TimetableSlotResponse,
     TimetableSlotUpdate,
 )
+from app.services import schedule_event_service
+from app.services.class_subject_teacher_service import ensure_slot_teacher, resolve_class_teachers
+from app.services.timetable_generation import load_class_week, manual_interval
+from app.utils.timetable_days import JOURS_FR
 
 logger = logging.getLogger(__name__)
 
@@ -51,19 +54,6 @@ def _to_slot_response(slot: TimetableSlot) -> TimetableSlotResponse:
     )
 
 
-def _to_availability_response(av: TeacherAvailability) -> TeacherAvailabilityResponse:
-    """Convertit une TeacherAvailability ORM en TeacherAvailabilityResponse."""
-    return TeacherAvailabilityResponse(
-        id=av.id,
-        teacher_id=av.teacher_id,
-        day=av.day,
-        start_time=av.start_time.strftime("%H:%M"),
-        end_time=av.end_time.strftime("%H:%M"),
-        available=av.available,
-        preferred=av.preferred,
-    )
-
-
 # ---------------------------------------------------------------------------
 # Slot CRUD
 # ---------------------------------------------------------------------------
@@ -77,6 +67,16 @@ async def list_slots(
     academic_year_id: int | None = None,
 ) -> list[TimetableSlotResponse]:
     """Liste les créneaux avec filtres optionnels."""
+    # Universal classes retain history; the default display is the current
+    # school year, never a mixture of current and previous years.
+    if academic_year_id is None:
+        from sqlalchemy import select
+
+        from app.models.academic import AcademicYear
+
+        academic_year_id = (
+            await db.execute(select(AcademicYear.id).where(AcademicYear.is_current.is_(True)))
+        ).scalar_one_or_none()
     slots = await repo.list_slots(
         db,
         class_id=class_id,
@@ -94,6 +94,100 @@ async def get_slot(db: AsyncSession, slot_id: int) -> TimetableSlotResponse:
     return _to_slot_response(slot)
 
 
+def _plage(debut: time, fin: time) -> str:
+    return f"{debut.strftime('%H:%M')} à {fin.strftime('%H:%M')}"
+
+
+async def _nom_enseignant(db: AsyncSession, teacher_id: int) -> str:
+    """Le nom de l'enseignant, pour un message qu'un humain doit comprendre."""
+    prof = await repo.get_teacher_profile(db, teacher_id)
+    if prof is None:
+        return f"L'enseignant #{teacher_id}"
+    return f"{prof.first_name} {prof.last_name}".strip() or f"L'enseignant #{teacher_id}"
+
+
+async def _verifier_salle_libre(
+    db: AsyncSession,
+    *,
+    room_id: int | None,
+    academic_year_id: int,
+    day: str,
+    start: time,
+    end: time,
+    exclude_slot_id: int | None = None,
+) -> None:
+    if room_id is None:
+        return
+    await repo.lock_rows(db, Room, [room_id])
+    occupied = await repo.find_room_conflict(
+        db,
+        room_id=room_id,
+        academic_year_id=academic_year_id,
+        day=day,
+        start_time=start,
+        end_time=end,
+        exclude_slot_id=exclude_slot_id,
+    )
+    if occupied:
+        raise ConflictError(
+            f"La salle est déjà utilisée par "
+            f"{occupied.class_.name if occupied.class_ else 'une autre classe'} "
+            f"le {JOURS_FR.get(day, day)} de {_plage(occupied.start_time, occupied.end_time)}."
+        )
+
+
+async def _verifier_enseignant_libre(
+    db: AsyncSession,
+    *,
+    teacher_id: int,
+    day: str,
+    start: time,
+    end: time,
+    exclude_slot_id: int | None = None,
+    academic_year_id: int | None = None,
+) -> None:
+    """Refuse un créneau si l'enseignant est pris, en disant par quoi.
+
+    Deux empêchements distincts, deux messages distincts : un cours déjà posé
+    ailleurs se règle en déplaçant l'un des deux ; une indisponibilité que
+    l'enseignant a déclarée lui-même se règle en lui parlant. « Créneau
+    indisponible » obligeait le secrétariat à deviner lequel des deux.
+    """
+    jour = JOURS_FR.get(day, day)
+
+    conflit = await repo.find_teacher_conflict(
+        db,
+        teacher_id,
+        day,
+        start,
+        end,
+        exclude_slot_id=exclude_slot_id,
+        academic_year_id=academic_year_id,
+    )
+    if conflit is not None:
+        nom = await _nom_enseignant(db, teacher_id)
+        classe = conflit.class_.name if conflit.class_ else "une autre classe"
+        matiere = conflit.subject.name if conflit.subject else "un cours"
+        raise ConflictError(
+            f"{nom} a déjà {matiere} avec la {classe} le {jour} de "
+            f"{_plage(conflit.start_time, conflit.end_time)}."
+        )
+
+    empechement = await repo.find_teacher_unavailability(db, teacher_id, day, start, end)
+    if empechement is not None:
+        motif, plage_fermee = empechement
+        nom = await _nom_enseignant(db, teacher_id)
+        if motif == "closed" and plage_fermee is not None:
+            raise ConflictError(
+                f"{nom} est déclaré indisponible le {jour} de "
+                f"{_plage(plage_fermee.start_time, plage_fermee.end_time)}."
+            )
+        raise ConflictError(
+            f"{nom} n'est pas déclaré disponible le {jour} de {_plage(start, end)}. "
+            "Ouvrez cette plage dans ses disponibilités si le cours doit y tenir."
+        )
+
+
 async def create_slot(
     db: AsyncSession,
     data: TimetableSlotCreate,
@@ -104,28 +198,63 @@ async def create_slot(
     end = _parse_time(data.end_time)
 
     if start >= end:
-        raise BusinessValidationError("start_time must be before end_time")
+        raise BusinessValidationError("L'heure de fin doit être après l'heure de début.")
 
     # Résoudre la salle par nom si fourni
     room_id: int | None = None
-    if data.room is not None:
+    # Une chaine vide n'est pas un nom de salle : c'est « aucune salle », ce que
+    # le formulaire envoie quand on choisit cette option. La modification le
+    # savait deja ; la creation refusait le creneau avec « La salle « » n'existe
+    # pas », donc poser un cours sans salle etait impossible.
+    if data.room:
         room = await repo.get_room_by_name(db, data.room)
         if room is None:
-            raise BusinessValidationError(f"Room '{data.room}' not found")
+            raise BusinessValidationError(f"La salle « {data.room} » n'existe pas.")
         room_id = room.id
 
+    await schedule_event_service.lock_class_scope(db, data.class_id)
+    await schedule_event_service.ensure_course_allowed(
+        db,
+        class_id=data.class_id,
+        academic_year_id=data.academic_year_id,
+        day=data.day.value,
+        start=start,
+        end=end,
+    )
+    await ensure_slot_teacher(
+        db, class_id=data.class_id, subject_id=data.subject_id, teacher_id=data.teacher_id
+    )
+    await repo.lock_rows(db, TeacherProfile, [data.teacher_id])
     # Vérifier les conflits
-    if await repo.check_teacher_conflict(db, data.teacher_id, data.day.value, start, end):
+    await _verifier_enseignant_libre(
+        db,
+        teacher_id=data.teacher_id,
+        day=data.day.value,
+        start=start,
+        end=end,
+        academic_year_id=data.academic_year_id,
+    )
+    if await repo.check_class_conflict(
+        db,
+        data.class_id,
+        data.day.value,
+        start,
+        end,
+        academic_year_id=data.academic_year_id,
+    ):
         raise ConflictError(
-            f"Teacher {data.teacher_id} already has a class on {data.day.value} "
-            f"at {data.start_time}–{data.end_time}"
-        )
-    if await repo.check_class_conflict(db, data.class_id, data.day.value, start, end):
-        raise ConflictError(
-            f"Class {data.class_id} already has a class on {data.day.value} "
-            f"at {data.start_time}–{data.end_time}"
+            f"Cette classe a déjà cours le {JOURS_FR.get(data.day.value, data.day.value)} "
+            f"de {_plage(start, end)}."
         )
 
+    await _verifier_salle_libre(
+        db,
+        room_id=room_id,
+        academic_year_id=data.academic_year_id,
+        day=data.day.value,
+        start=start,
+        end=end,
+    )
     slot = await repo.create_slot(
         db,
         class_id=data.class_id,
@@ -173,7 +302,7 @@ async def update_slot(
     new_teacher_id = data.teacher_id if data.teacher_id is not None else slot.teacher_id
 
     if new_start >= new_end:
-        raise BusinessValidationError("start_time must be before end_time")
+        raise BusinessValidationError("L'heure de fin doit être après l'heure de début.")
 
     # Résoudre la salle
     new_room_id: int | None
@@ -183,20 +312,61 @@ async def update_slot(
         else:
             room = await repo.get_room_by_name(db, data.room)
             if room is None:
-                raise BusinessValidationError(f"Room '{data.room}' not found")
+                raise BusinessValidationError(f"La salle « {data.room} » n'existe pas.")
             new_room_id = room.id
     else:
         new_room_id = slot.room_id
 
+    new_subject_id = data.subject_id if data.subject_id is not None else slot.subject_id
+    if (new_teacher_id, new_subject_id) != (slot.teacher_id, slot.subject_id):
+        await ensure_slot_teacher(
+            db, class_id=slot.class_id, subject_id=new_subject_id, teacher_id=new_teacher_id
+        )
+    # Serialize manual edits with in-flight generation.
+    await schedule_event_service.lock_class_scope(db, slot.class_id)
+    # Une pause bloquante interdit aussi la modification d'un cours existant.
+    await schedule_event_service.ensure_course_allowed(
+        db,
+        class_id=slot.class_id,
+        academic_year_id=slot.academic_year_id,
+        day=new_day,
+        start=new_start,
+        end=new_end,
+    )
+    await repo.lock_rows(db, TeacherProfile, [new_teacher_id])
     # Vérifier les conflits (en excluant le slot courant)
-    if await repo.check_teacher_conflict(
-        db, new_teacher_id, new_day, new_start, new_end, exclude_slot_id=slot_id
-    ):
-        raise ConflictError(f"Teacher {new_teacher_id} already has a class on {new_day}")
+    await _verifier_enseignant_libre(
+        db,
+        teacher_id=new_teacher_id,
+        day=new_day,
+        start=new_start,
+        end=new_end,
+        exclude_slot_id=slot_id,
+        academic_year_id=slot.academic_year_id,
+    )
     if await repo.check_class_conflict(
-        db, slot.class_id, new_day, new_start, new_end, exclude_slot_id=slot_id
+        db,
+        slot.class_id,
+        new_day,
+        new_start,
+        new_end,
+        exclude_slot_id=slot_id,
+        academic_year_id=slot.academic_year_id,
     ):
-        raise ConflictError(f"Class {slot.class_id} already has a class on {new_day}")
+        raise ConflictError(
+            f"Cette classe a déjà cours le {JOURS_FR.get(new_day, new_day)} "
+            f"de {_plage(new_start, new_end)}."
+        )
+
+    await _verifier_salle_libre(
+        db,
+        room_id=new_room_id,
+        academic_year_id=slot.academic_year_id,
+        day=new_day,
+        start=new_start,
+        end=new_end,
+        exclude_slot_id=slot_id,
+    )
 
     old_values = {
         "day": slot.day,
@@ -244,6 +414,16 @@ async def delete_slot(
     if slot is None:
         raise NotFoundError("TimetableSlot", slot_id)
 
+    disparu = frozen(
+        slot,
+        "class_id",
+        "teacher_id",
+        "subject_id",
+        "room_id",
+        "day",
+        "start_time",
+        "end_time",
+    )
     await repo.delete_slot(db, slot)
     await db.commit()
 
@@ -253,6 +433,7 @@ async def delete_slot(
         action=AuditAction.DELETE,
         user_id=deleted_by,
         entity_id=slot_id,
+        old_values=disparu,
     )
     await db.commit()
 
@@ -276,40 +457,33 @@ async def diagnostic_for_class(
     - total_slots_available: int
     - manual_slots_count: int
     """
-    from sqlalchemy import func, or_, select
+    from sqlalchemy import func, select
 
-    from app.models.academic import Class, Subject
+    from app.models.academic import AcademicYear, Class
+    from app.models.timetable import DayOfWeek
+    from app.utils.timetable_generator import build_blocks
 
     cls = (await db.execute(select(Class).where(Class.id == class_id))).scalar_one_or_none()
     if cls is None:
         raise NotFoundError("Class", class_id)
 
-    # Get subjects for this level
-    subjects_stmt = (
-        select(Subject)
-        .where(Subject.level_id == cls.level_id)
-        .options(selectinload(Subject.teacher))
-    )
-    if cls.series_id:
-        subjects_stmt = subjects_stmt.where(
-            or_(Subject.series_id == cls.series_id, Subject.series_id.is_(None))
-        )
-    subjects = list((await db.execute(subjects_stmt)).scalars().all())
+    entries = await resolve_class_teachers(db, cls)
 
     without_teacher = []
     with_teacher = []
     total_hours = 0
 
-    for s in subjects:
+    for e in entries:
+        s = e.subject
         total_hours += s.hours_per_week
-        if s.teacher_id and s.teacher:
+        if e.resolved_teacher_id is not None:
             with_teacher.append(
                 {
                     "id": s.id,
                     "name": s.name,
                     "hours_per_week": s.hours_per_week,
-                    "teacher_id": s.teacher_id,
-                    "teacher_name": f"{s.teacher.first_name} {s.teacher.last_name}",
+                    "teacher_id": e.resolved_teacher_id,
+                    "teacher_name": e.resolved_name or "",
                 }
             )
         else:
@@ -329,20 +503,39 @@ async def diagnostic_for_class(
     )
     manual_count = (await db.execute(manual_count_stmt)).scalar() or 0
 
-    # Calculate total slots from settings
+    # True capacity, with minute-accurate breaks and manual lessons.
+
     slot_duration, start_h, end_h = await _get_timetable_settings(db)
-    minutes_per_day = (end_h - start_h) * 60
-    slots_per_day = minutes_per_day // slot_duration
-    total_slots = 6 * slots_per_day
+    current_year = (
+        await db.execute(select(AcademicYear).where(AcademicYear.is_current.is_(True)))
+    ).scalar_one_or_none()
+    manual_minutes = 0
+    blocked: dict[str, list[tuple[int, int]]] = {}
+    if current_year:
+        week = await load_class_week(db, class_id, current_year.id)
+        blocked = week.blocked
+        for slot in week.manual:
+            day, start, end = manual_interval(slot)
+            blocked.setdefault(day, []).append((start, end))
+            manual_minutes += end - start
+    blocks = build_blocks([d.value for d in DayOfWeek], start_h, end_h, slot_duration, blocked)
+    total_minutes = sum(b.end_minutes - b.start_minutes for b in blocks)
+    total_slots = len(blocks)
+    required_minutes = total_hours * 60
+    ready_capacity = total_minutes + manual_minutes >= required_minutes
 
     return {
-        "ready": len(without_teacher) == 0 and len(subjects) > 0,
+        "ready": len(without_teacher) == 0 and len(entries) > 0 and ready_capacity,
         "class_id": class_id,
         "class_name": cls.name,
         "subjects_without_teacher": without_teacher,
         "subjects_with_teacher": with_teacher,
         "total_hours_required": total_hours,
         "total_slots_available": total_slots,
+        "total_minutes_available": total_minutes,
+        "total_minutes_manual": manual_minutes,
+        "total_minutes_required": required_minutes,
+        "missing_minutes": max(0, required_minutes - total_minutes - manual_minutes),
         "manual_slots_count": manual_count,
     }
 
@@ -369,57 +562,53 @@ async def auto_generate(
     tenant_id: str,
     class_id: int,
 ) -> GenerateTimetableResponse:
-    """Generation automatique intelligente avec granularite configurable.
+    """Generation automatique avec granularite configurable.
 
     1. Lit les parametres de l'etablissement (duree bloc, heures debut/fin)
-    2. Recupere la classe et ses matieres
+    2. Recupere la classe et ses matieres, chacune avec son enseignant
     3. Verifie que TOUTES les matieres ont un enseignant
-    4. Construit la grille de blocs dynamique
-    5. Charge les slots manuels comme blocs fixes
-    6. Charge les conflits inter-classes et preferences
-    7. Supprime seulement les slots auto-generes
-    8. Lance le solveur
+    4. Lance la tache : les creneaux generes ne sont remplaces qu'apres succes
     """
-    from sqlalchemy import delete, or_, select
+    from sqlalchemy import select
 
-    from app.models.academic import Class, Subject
+    from app.models.academic import AcademicYear, Class
     from app.models.timetable import DayOfWeek
 
-    # 1. Settings
     slot_duration, day_start, day_end = await _get_timetable_settings(db)
 
-    # 2. Get class
     cls = (await db.execute(select(Class).where(Class.id == class_id))).scalar_one_or_none()
     if cls is None:
         raise NotFoundError("Class", class_id)
 
-    # 3. Get subjects for this level
-    subjects_stmt = select(Subject).where(Subject.level_id == cls.level_id)
-    if cls.series_id:
-        subjects_stmt = subjects_stmt.where(
-            or_(Subject.series_id == cls.series_id, Subject.series_id.is_(None))
-        )
-    subjects = list((await db.execute(subjects_stmt)).scalars().all())
+    # Refactor #97 : Class est universel, l'AY pour le timetable est l'AY courante.
+    current_ay = (
+        await db.execute(select(AcademicYear).where(AcademicYear.is_current.is_(True)))
+    ).scalar_one_or_none()
+    if current_ay is None:
+        raise BusinessValidationError("Aucune année académique courante configurée.")
 
-    if not subjects:
+    entries = await resolve_class_teachers(db, cls)
+    if not entries:
         raise BusinessValidationError(
             "Aucune matiere assignee a ce niveau. Assignez des matieres dans le Kanban d'abord."
         )
 
-    without_teacher = [s for s in subjects if not s.teacher_id]
+    without_teacher = [e.subject for e in entries if e.resolved_teacher_id is None]
     if without_teacher:
         names = ", ".join(s.name for s in without_teacher)
         raise BusinessValidationError(
-            f"Matieres sans enseignant : {names}. Utilisez le diagnostic pour les assigner."
+            f"Matières sans enseignant pour cette classe : {names}. "
+            "Complétez « Enseignants de la classe » dans l'emploi du temps."
         )
 
-    # 4. Build assignments data for Celery
     assignments_data = [
-        {"teacher_id": s.teacher_id, "subject_id": s.id, "hours_per_week": s.hours_per_week}
-        for s in subjects
+        {
+            "teacher_id": e.resolved_teacher_id,
+            "subject_id": e.subject.id,
+            "hours_per_week": e.subject.hours_per_week,
+        }
+        for e in entries
     ]
-
-    # 5. Day names (English)
     day_names = [
         d.value
         for d in [
@@ -431,83 +620,20 @@ async def auto_generate(
             DayOfWeek.SATURDAY,
         ]
     ]
-
-    # 6. Delete only auto-generated slots
-    del_stmt = delete(TimetableSlot).where(
-        TimetableSlot.class_id == class_id,
-        TimetableSlot.timetable_id.is_not(None),
-    )
-    await db.execute(del_stmt)
-    await db.flush()
-
-    # 7. Load manual slots — convert to block indices
-    from app.utils.timetable_generator import build_blocks
-
-    grid_blocks = build_blocks(day_names, day_start, day_end, slot_duration)
-
-    manual_slots = await repo.list_manual_slots_for_class(db, class_id)
-    manual_fixed_data = []
-    for ms in manual_slots:
-        ms_day = ms.day if isinstance(ms.day, str) else ms.day
-        ms_start_min = ms.start_time.hour * 60 + ms.start_time.minute
-        ms_end_min = ms.end_time.hour * 60 + ms.end_time.minute
-
-        # Find assignment index
-        asg_idx = None
-        for idx, ad in enumerate(assignments_data):
-            if ad["subject_id"] == ms.subject_id and ad["teacher_id"] == ms.teacher_id:
-                asg_idx = idx
-                break
-        if asg_idx is None:
-            continue
-
-        # Find all blocks that this manual slot covers
-        for blk in grid_blocks:
-            if (
-                blk.day == ms_day
-                and blk.start_minutes >= ms_start_min
-                and blk.end_minutes <= ms_end_min
-            ):
-                manual_fixed_data.append({"assignment_idx": asg_idx, "block_idx": blk.index})
-
-    # 8. Cross-class conflicts — convert to block indices
-    teacher_ids = {s.teacher_id for s in subjects}
-    cross_class_blocked: dict[int, list[int]] = {}
-    for tid in teacher_ids:
-        blocked_indices = await repo.get_cross_class_blocked_block_indices(
-            db,
-            tid,
-            class_id,
-            grid_blocks,
-        )
-        if blocked_indices:
-            cross_class_blocked[tid] = list(blocked_indices)
-
-    # 9. Preferred blocks
-    preferred_data: dict[int, list[int]] = {}
-    for tid in teacher_ids:
-        pref = await repo.get_preferred_block_indices(db, tid, grid_blocks)
-        if pref:
-            preferred_data[tid] = list(pref)
-
     await db.commit()
 
-    # 10. Trigger Celery task
     from app.tasks.timetable_tasks import generate_timetable_task
 
     task = generate_timetable_task.delay(
         tenant_id,
         class_id,
-        cls.academic_year_id,
+        current_ay.id,
         assignments_data,
         day_names,
         day_start,
         day_end,
         slot_duration,
         cls.room_id,
-        manual_fixed_data,
-        {str(k): v for k, v in cross_class_blocked.items()},
-        {str(k): v for k, v in preferred_data.items()},
     )
     return GenerateTimetableResponse(task_id=str(task.id))
 
@@ -536,9 +662,6 @@ def trigger_generate(
         17,
         60,  # defaults
         request.room_id,
-        [],
-        {},
-        {},
     )
     return GenerateTimetableResponse(task_id=str(task.id))
 
@@ -560,12 +683,23 @@ def get_task_status(task_id: str) -> TaskStatusResponse:
     }
     status = state_map.get(result.state, "pending")
 
+    if result.state == "FAILURE":
+        return TaskStatusResponse(
+            status=status,
+            message="Une erreur technique a interrompu la génération. "
+            "Le planning précédent est conservé.",
+        )
+
     task_result: list[TimetableSlotResponse] | None = None
+    message: str | None = None
     if result.state == "SUCCESS" and isinstance(result.result, dict):
+        if error := result.result.get("error"):
+            return TaskStatusResponse(status="failed", message=error)
         raw_slots = result.result.get("slots", [])
         task_result = [TimetableSlotResponse(**s) for s in raw_slots]
+        message = result.result.get("warning")
 
-    return TaskStatusResponse(status=status, result=task_result)
+    return TaskStatusResponse(status=status, result=task_result, message=message)
 
 
 # ---------------------------------------------------------------------------
@@ -577,7 +711,7 @@ async def export_timetable_pdf(db: AsyncSession, class_id: int) -> bytes:
     """Generate a PDF of the timetable for a class."""
     from sqlalchemy import select
 
-    from app.models.academic import AcademicYear, Class, SchoolSettings
+    from app.models.academic import AcademicYear, Class
     from app.services.pdf_service import generate_timetable_pdf
 
     # Get class info
@@ -591,17 +725,14 @@ async def export_timetable_pdf(db: AsyncSession, class_id: int) -> bytes:
     ).scalar_one_or_none()
     academic_year_name = ay.name if ay else ""
 
-    # Get school settings
-    settings = (await db.execute(select(SchoolSettings))).scalar_one_or_none()
-    school_settings = {
-        "school_name": settings.school_name if settings else "Etablissement",
-        "ministry_code": settings.ministry_code if settings else None,
-    }
-    day_start = settings.day_start_hour if settings else 7
-    day_end = settings.day_end_hour if settings else 18
+    # Get school settings (full payload for PDF official header/footer)
+    from app.services._school_settings_helper import load_school_settings_for_pdf
+
+    school_settings = await load_school_settings_for_pdf(db)
+    _, day_start, day_end = await _get_timetable_settings(db)
 
     # Get all slots for this class
-    slots_raw = await repo.list_slots(db, class_id=class_id)
+    slots_raw = await repo.list_slots(db, class_id=class_id, academic_year_id=ay.id if ay else None)
     slots_data = []
     for s in slots_raw:
         start_t = s.start_time if isinstance(s.start_time, str) else s.start_time.strftime("%H:%M")
@@ -612,9 +743,7 @@ async def export_timetable_pdf(db: AsyncSession, class_id: int) -> bytes:
                 "start_time": start_t,
                 "end_time": end_t,
                 "subject_name": s.subject.name if s.subject else "",
-                "teacher_name": f"{s.teacher.last_name} {s.teacher.first_name}"
-                if s.teacher
-                else "",
+                "teacher_name": s.teacher.display_name if s.teacher else "",
                 "room": s.room.name if s.room else None,
                 "subject_color": s.subject.color
                 if s.subject and hasattr(s.subject, "color")
@@ -622,6 +751,23 @@ async def export_timetable_pdf(db: AsyncSession, class_id: int) -> bytes:
             }
         )
 
+    # The PDF follows the same academic-year boundary as the classroom view.
+    if ay:
+        events = await schedule_event_service.list_events(
+            db, academic_year_id=ay.id, class_id=class_id
+        )
+        for event in events:
+            slots_data.append(
+                {
+                    "day": event.day,
+                    "start_time": event.start_time.strftime("%H:%M"),
+                    "end_time": event.end_time.strftime("%H:%M"),
+                    "subject_name": event.title,
+                    "teacher_name": "",
+                    "room": None,
+                    "subject_color": "school-break" if event.blocks_courses else "school-activity",
+                }
+            )
     class_name = cls.name
     return generate_timetable_pdf(
         slots=slots_data,
@@ -631,71 +777,3 @@ async def export_timetable_pdf(db: AsyncSession, class_id: int) -> bytes:
         day_start=day_start,
         day_end=day_end,
     )
-
-
-# ---------------------------------------------------------------------------
-# Teacher availability
-# ---------------------------------------------------------------------------
-
-
-async def list_teacher_availabilities(
-    db: AsyncSession, teacher_id: int
-) -> list[TeacherAvailabilityResponse]:
-    """Retourne les disponibilités d'un enseignant."""
-    avs = await repo.list_teacher_availabilities(db, teacher_id)
-    return [_to_availability_response(av) for av in avs]
-
-
-async def create_teacher_availability(
-    db: AsyncSession,
-    teacher_id: int,
-    data: TeacherAvailabilityCreate,
-) -> TeacherAvailabilityResponse:
-    """Crée une entrée de disponibilité enseignant."""
-    start = _parse_time(data.start_time)
-    end = _parse_time(data.end_time)
-    if start >= end:
-        raise BusinessValidationError("start_time must be before end_time")
-
-    av = await repo.create_teacher_availability(
-        db,
-        teacher_id=teacher_id,
-        day=data.day.value,
-        start_time=start,
-        end_time=end,
-        available=data.available,
-        preferred=data.preferred,
-    )
-    await db.commit()
-    return _to_availability_response(av)
-
-
-async def update_teacher_availability(
-    db: AsyncSession,
-    av_id: int,
-    data: TeacherAvailabilityUpdate,
-) -> TeacherAvailabilityResponse:
-    """Met à jour une disponibilité enseignant (available/preferred)."""
-    av = await repo.get_teacher_availability_by_id(db, av_id)
-    if av is None:
-        raise NotFoundError("TeacherAvailability", av_id)
-    av = await repo.update_teacher_availability(
-        db,
-        av,
-        available=data.available,
-        preferred=data.preferred,
-    )
-    await db.commit()
-    return _to_availability_response(av)
-
-
-async def delete_teacher_availability(
-    db: AsyncSession,
-    av_id: int,
-) -> None:
-    """Supprime une disponibilité enseignant ou lève 404."""
-    av = await repo.get_teacher_availability_by_id(db, av_id)
-    if av is None:
-        raise NotFoundError("TeacherAvailability", av_id)
-    await repo.delete_teacher_availability(db, av)
-    await db.commit()

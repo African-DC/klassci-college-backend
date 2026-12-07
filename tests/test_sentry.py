@@ -57,3 +57,34 @@ def test_strip_sensitive_data_handles_non_dict_headers() -> None:
     result = _strip_sensitive_data(event, {})
 
     assert result == event
+
+
+def test_spotlight_payloads_never_leave_sentry() -> None:
+    for url in (
+        "https://school.example/admin/search",
+        "https://school.example/api/admin/search/preview",
+        "https://school.example/admin/search/",
+        "https://school.example/admin/search/suggestions",
+        "https://school.example/api/teacher/search",
+        "https://school.example/api/teacher/search/suggestions",
+        "https://school.example/api/parent/search",
+        "https://school.example/api/parent/search/receipt",
+        "https://school.example/api/parent/search/receipt/pdf",
+        "https://school.example/api/parent/search/suggestions",
+        "https://school.example/api/student/search",
+        "https://school.example/api/student/search/receipt",
+        "https://school.example/api/student/search/receipt/pdf",
+        "https://school.example/api/student/search/suggestions",
+    ):
+        event = {
+            "request": {"url": url, "data": {"q": "Nom fictif"}},
+            "exception": {"values": [{"value": "Nom fictif"}]},
+            "spans": [{"description": "Nom fictif"}],
+        }
+        assert _strip_sensitive_data(event, {}) is None
+        assert _strip_sensitive_data({**event, "type": "transaction"}, {}) is None
+
+
+def test_other_admin_routes_keep_diagnostics() -> None:
+    event = {"request": {"url": "https://school.example/admin/students"}, "message": "failure"}
+    assert _strip_sensitive_data(event, {}) == event
