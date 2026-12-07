@@ -51,3 +51,28 @@ async def category_labels(db: AsyncSession, ids: set[int]) -> dict[int, str]:
         select(FundingCategory.id, FundingCategory.name).where(FundingCategory.id.in_(ids))
     )
     return dict(rows.tuples().all())
+
+
+async def list_available(
+    db: AsyncSession, *, q: str, page: int, size: int
+) -> tuple[list[tuple[int, str, str]], int]:
+    """Le guichet ne reçoit ni coordonnées ni notes privées du catalogue."""
+    stmt = (
+        select(FundingOrganization.id, FundingOrganization.name, FundingCategory.name)
+        .join(FundingCategory, FundingCategory.id == FundingOrganization.category_id)
+        .where(FundingOrganization.active.is_(True), FundingCategory.active.is_(True))
+    )
+    if q:
+        stmt = stmt.where(
+            or_(
+                FundingOrganization.name.contains(q, autoescape=True),
+                FundingOrganization.code.contains(q, autoescape=True),
+            )
+        )
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    rows = await db.execute(
+        stmt.order_by(FundingOrganization.name, FundingOrganization.id)
+        .offset((page - 1) * size)
+        .limit(size)
+    )
+    return list(rows.tuples().all()), total

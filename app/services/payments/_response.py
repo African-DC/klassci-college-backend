@@ -111,6 +111,7 @@ def payment_to_response(payment: Payment) -> PaymentResponse:
         funding_category_name=getattr(payment, "funding_category_name", None),
         funding_validated_by=getattr(payment, "funding_validated_by", None),
         funding_validated_at=getattr(payment, "funding_validated_at", None),
+        funding_validation_reason=getattr(payment, "funding_validation_reason", None),
         received_by_name=cashier_name(getattr(payment, "received_by_user", None)),
         notes=payment.notes,
         cancelled_at=payment.cancelled_at,

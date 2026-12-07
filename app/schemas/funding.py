@@ -75,3 +75,16 @@ class OrganizationPage(BaseModel):
     total: int
     page: int
     size: int
+
+
+class FundingOption(BaseModel):
+    id: int
+    name: str
+    category_name: str
+
+
+class FundingOptionPage(BaseModel):
+    items: list[FundingOption]
+    total: int
+    page: int
+    size: int
