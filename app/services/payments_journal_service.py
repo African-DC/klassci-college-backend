@@ -117,6 +117,11 @@ def _to_line(payment: Payment) -> JournalLine:
         amount=payment.amount,
         status=enum_value(payment.status) or "",
         cashier=cashier_label(getattr(payment, "received_by_user", None)),
+        funding_organization_name=(
+            getattr(payment, "funding_organization_name", None)
+            if payment.method == "institutional_funding"
+            else None
+        ),
     )
 
 
@@ -173,6 +178,13 @@ def build_journal(
         lines=lines,
         by_method=par_moyen,
         by_cashier=par_caissier,
+        by_funding_organization=_group(
+            [
+                (line.funding_organization_name or "Financeur non renseigné", line.amount)
+                for line in encaisses
+                if line.method == "institutional_funding"
+            ]
+        ),
         total_encaisse=total_encaisse,
         counts_by_status=counts_by_status,
         period_label=period_label,

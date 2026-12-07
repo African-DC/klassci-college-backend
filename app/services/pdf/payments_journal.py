@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.payments.journal_data import PaymentsJournal
-from app.services.payments.journal_labels import fee_cell
+from app.services.payments.journal_labels import fee_cell, payment_method_cell
 from app.services.pdf import components as ui
 from app.services.pdf._helpers import format_xof
 from app.services.pdf.theme import PDFTheme, method_label, status_label
@@ -51,7 +51,7 @@ def _detail_rows(journal: PaymentsJournal) -> list[list[Any]]:
                 {"value": line.created_at.strftime("%d/%m %H:%M"), "type": "muted"},
                 eleve,
                 {"value": fee_cell(line.fee_shares), "type": "muted-lines"},
-                method_label(line.method),
+                payment_method_cell(line.method, line.funding_organization_name),
                 {"value": line.reference or "—", "type": "muted"},
                 line.cashier,
                 {"value": line.status, "type": "pill"},
@@ -156,6 +156,20 @@ def render_payments_journal_html(journal: PaymentsJournal, school_settings: dict
             col_widths=["50%", "22%", "28%"],
         )
 
+    par_financeur = ""
+    if journal.by_funding_organization:
+        par_financeur = ui.section_title("Par organisme financeur (versements validés)", theme=theme)
+        par_financeur += ui.premium_table(
+            headers=[
+                "Organisme financeur",
+                {"label": "Versements", "align": "right"},
+                {"label": "Total XOF", "align": "right"},
+            ],
+            rows=_group_rows(journal.by_funding_organization, labeller=str),
+            theme=theme,
+            col_widths=["50%", "22%", "28%"],
+        )
+
     detail = ui.section_title("Détail des versements", theme=theme) + ui.premium_table(
         headers=[
             "N°",
@@ -209,6 +223,7 @@ def render_payments_journal_html(journal: PaymentsJournal, school_settings: dict
         {_notice(journal)}
         {par_moyen}
         {par_caissier}
+        {par_financeur}
         {detail}
         {signatures}
         {

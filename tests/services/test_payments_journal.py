@@ -339,3 +339,21 @@ def test_le_recapitulatif_du_classeur_ventile_par_moyen_et_par_caissier() -> Non
     assert "carte_bancaire" in valeurs, "un moyen inconnu reste visible sous son nom"
     assert "Sophie Yao" in valeurs
     assert "Mariam Diallo" in valeurs
+
+
+def test_funding_journal_keeps_snapshot_and_counts_only_completed() -> None:
+    completed = _versement(1, montant="50000", method="institutional_funding")
+    completed.funding_organization_name = "Mairie historique"
+    pending = _versement(2, montant="60000", method="institutional_funding", status="pending")
+    pending.funding_organization_name = "Mairie historique"
+    journal = _journal([completed, pending, _versement(3, montant="10000")])
+    assert journal.total_encaisse == Decimal("60000")
+    assert journal.by_funding_organization[0].total == Decimal("50000")
+    assert journal.by_funding_organization[0].count == 1
+    assert "Mairie historique" in render_payments_journal_html(journal, ECOLE)
+    workbook = load_workbook(io.BytesIO(generate_payments_journal_xlsx(journal, ECOLE)))
+    assert any(
+        "Mairie historique" in str(cell.value)
+        for row in workbook["Journal"].iter_rows()
+        for cell in row
+    )

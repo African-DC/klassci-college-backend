@@ -95,6 +95,8 @@ def apply_payment_filters[S: Select](stmt: S, filters: PaymentFilters) -> S:
                 Payment.student_name_snapshot.ilike(motif),
                 Payment.student_matricule_snapshot.ilike(motif),
                 Payment.reference.ilike(motif),
+                Payment.funding_organization_name.ilike(motif),
+                Payment.funding_category_name.ilike(motif),
                 Payment.enrollment_id.in_(
                     select(Enrollment.id)
                     .join(Student, Enrollment.student_id == Student.id)

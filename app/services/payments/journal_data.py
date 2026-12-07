@@ -55,6 +55,7 @@ class JournalLine:
     amount: Decimal
     status: str
     cashier: str
+    funding_organization_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +82,7 @@ class PaymentsJournal:
     issued_at: datetime
     truncated_from: int | None = None
     school: dict[str, Any] = field(default_factory=dict)
+    by_funding_organization: list[GroupTotal] = field(default_factory=list)
 
     @property
     def count_encaisse(self) -> int:
