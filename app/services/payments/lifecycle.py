@@ -14,11 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.audit import AuditAction, audit_log
-from app.core.exceptions import NotFoundError
+from app.core.dependencies import TokenData
+from app.core.exceptions import BusinessValidationError, NotFoundError, PermissionDeniedError
+from app.core.payment_methods import INSTITUTIONAL_FUNDING
 from app.models.fee import Payment, PaymentAllocation, PaymentStatus
 from app.repositories import payment_repository as repo
 from app.schemas.payment import PaymentResponse
-from app.services.payments._allocation import paid_for_fees, recompute_fee_status
+from app.services import funding_policy
+from app.services.payments._allocation import recompute_fee_status
 from app.services.payments._correction import ensure_cashier_may_correct, motif_valide
 from app.services.payments._notification import dispatch_payment_notification
 from app.services.payments._response import payment_to_response
@@ -62,12 +65,28 @@ async def validate_payment(
     payment_id: int,
     *,
     validated_by: int,
+    funding_actor: TokenData | None = None,
+    reason: str | None = None,
 ) -> PaymentResponse:
     """Transition un paiement de pending à completed + recalcul fees impactés."""
     async with db.begin_nested():
         payment = await _load_payment_for_transition(db, payment_id)
         current = payment.status
         _ensure_transition_allowed(current, "completed")
+
+        institutional = payment.method == INSTITUTIONAL_FUNDING
+        if institutional:
+            if funding_actor is None or funding_actor.user_id != validated_by:
+                raise PermissionDeniedError("funding:validate")
+            policy = await funding_policy.get_settings(db, lock=True)
+            await funding_policy.ensure_checker(db, funding_actor, payment.received_by, policy)
+            if reason is None:
+                raise BusinessValidationError("Un motif de validation est obligatoire.")
+            payment.funding_validation_reason = motif_valide(reason)
+            payment.funding_validated_by = validated_by
+            payment.funding_validated_at = datetime.now(UTC).replace(tzinfo=None)
+        elif funding_actor is not None:
+            raise BusinessValidationError("Ce versement n'est pas une prise en charge.")
 
         splits, paid_before = await lock_and_check_pending(db, payment)
         payment.status = PaymentStatus.COMPLETED.value
@@ -82,7 +101,14 @@ async def validate_payment(
             user_id=validated_by,
             entity_id=payment.id,
             old_values={"status": status_value(current)},
-            new_values={"status": payment.status},
+            new_values={
+                "status": payment.status,
+                **(
+                    {"funding_validation_reason": payment.funding_validation_reason}
+                    if institutional
+                    else {}
+                ),
+            },
         )
 
     await db.commit()
@@ -102,6 +128,7 @@ async def cancel_payment(
     reason: str,
     cancelled_by: int,
     may_cancel_any: bool,
+    funding_actor: TokenData | None = None,
 ) -> PaymentResponse:
     """Contre-passe un versement : il reste, marqué annulé, avec sa raison.
 
@@ -144,7 +171,18 @@ async def cancel_payment(
         current = payment.status
         _ensure_transition_allowed(current, "cancelled")
 
-        if not may_cancel_any:
+        if funding_actor is not None:
+            if (
+                payment.method != INSTITUTIONAL_FUNDING
+                or current != PaymentStatus.PENDING.value
+                or funding_actor.user_id != cancelled_by
+            ):
+                raise BusinessValidationError(
+                    "Seule une prise en charge en attente peut être rejetée."
+                )
+            policy = await funding_policy.get_settings(db, lock=True)
+            await funding_policy.ensure_checker(db, funding_actor, payment.received_by, policy)
+        elif not may_cancel_any:
             await ensure_cashier_may_correct(db, payment, cancelled_by, geste="annulé")
 
         # Snapshot des allocations pour l'audit avant la transition
@@ -165,7 +203,7 @@ async def cancel_payment(
             fee = await repo.get_enrollment_fee_for_update(db, fee_id)
             if fee is not None:
                 touches.append(fee)
-        verses = await paid_for_fees(db, touches)
+        verses = await repo.completed_amounts_for_locked_fees(db, [fee.id for fee in touches])
         for fee in touches:
             recompute_fee_status(fee, verses.get(fee.id, Decimal("0")))
         await db.flush()

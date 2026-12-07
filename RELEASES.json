@@ -10,6 +10,15 @@
       "sections": {
         "Added": [
           {
+            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations et reçu identifié",
+            "audience": [
+              "comptable",
+              "direction",
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs",
             "audience": [
               "direction",

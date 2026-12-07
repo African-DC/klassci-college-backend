@@ -14,13 +14,16 @@ from app.core.dependencies import (
     has_permission,
     require_permission,
 )
-from app.core.payment_methods import method_label
+from app.core.payment_methods import INSTITUTIONAL_FUNDING, method_label
+from app.repositories import funding_repository
 from app.repositories.payment_filters import PaymentFilters
 from app.routers._pdf_helpers import binary_response, pdf_response
+from app.schemas.funding import FundingOption, FundingOptionPage
 from app.schemas.payment import (
     CashierOption,
     CategoryLedgerResponse,
     FeeCategoryOverviewResponse,
+    FundingDecision,
     PaymentCancel,
     PaymentCreate,
     PaymentListResponse,
@@ -574,6 +577,56 @@ async def get_payment_receipt(
     )
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@router.get("/funding-organizations", response_model=FundingOptionPage)
+async def list_available_funding_organizations(
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1),
+    size: int = Query(25, ge=1, le=100),
+    actor: TokenData = Depends(get_current_user),
+    _: None = require_permission("payments:create"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> FundingOptionPage:
+    await payment_methods.ensure_method_allowed(db, actor, INSTITUTIONAL_FUNDING)
+    rows, total = await funding_repository.list_available(db, q=q, page=page, size=size)
+    return FundingOptionPage(
+        items=[FundingOption(id=row[0], name=row[1], category_name=row[2]) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+    )
+
+
+@router.post("/{payment_id}/funding-validate", response_model=PaymentResponse)
+async def validate_funding_payment(
+    payment_id: int,
+    data: FundingDecision,
+    actor: TokenData = Depends(get_current_user),
+    _: None = require_permission("funding:validate"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> PaymentResponse:
+    return await payment_service.validate_payment(
+        db, payment_id, validated_by=actor.user_id, funding_actor=actor, reason=data.reason
+    )
+
+
+@router.post("/{payment_id}/funding-reject", response_model=PaymentResponse)
+async def reject_funding_payment(
+    payment_id: int,
+    data: FundingDecision,
+    actor: TokenData = Depends(get_current_user),
+    _: None = require_permission("funding:validate"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> PaymentResponse:
+    return await payment_service.cancel_payment(
+        db,
+        payment_id,
+        reason=data.reason,
+        cancelled_by=actor.user_id,
+        may_cancel_any=False,
+        funding_actor=actor,
+    )
 
 
 @router.post("/{payment_id}/validate", response_model=PaymentResponse)

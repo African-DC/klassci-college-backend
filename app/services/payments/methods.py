@@ -96,6 +96,11 @@ async def allowed_methods_for(db: AsyncSession, actor: TokenData) -> list[str]:
         for method in SELECTABLE_METHODS
         if method in granted and (accepted is None or method in accepted)
     ]
+    if INSTITUTIONAL_FUNDING in granted:
+        from app.services.funding_policy import get_settings
+
+        if (await get_settings(db)).funding_enabled:
+            allowed.append(INSTITUTIONAL_FUNDING)
     return allowed
 
 
@@ -108,8 +113,15 @@ async def ensure_method_allowed(db: AsyncSession, actor: TokenData, method: str)
     quelqu'un dont l'école n'accepte pas du tout ce moyen.
     """
     if method == INSTITUTIONAL_FUNDING:
-        # Closed until recording and approval are connected in the next commit.
-        raise PaymentMethodNotAllowedError("L'encaissement institutionnel n'est pas encore ouvert.")
+        from app.services.funding_policy import get_settings
+
+        if not (await get_settings(db)).funding_enabled:
+            raise PaymentMethodNotAllowedError("Les prises en charge ne sont pas activées.")
+        if method not in await granted_methods(db, actor):
+            raise PaymentMethodNotAllowedError(
+                "Vous n'êtes pas autorisé à encaisser par prise en charge."
+            )
+        return
 
     if method in HISTORICAL_METHODS:
         raise PaymentMethodNotAllowedError(
