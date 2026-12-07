@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.core.audit import AuditAction, audit_log
 from app.core.audit_values import frozen, frozen_changed, subject_of
 from app.core.exceptions import BusinessValidationError, NotFoundError
+from app.core.log_safety import log_safe
 from app.core.security import hash_password
 from app.models.academic import AcademicYear, SchoolHoliday, SchoolSettings, Subject, Trimester
 from app.models.permission import UserRole
@@ -696,9 +697,9 @@ async def _ensure_default_user_role(db: AsyncSession, user_id: int, role_name: s
     role_id = role_id_row.scalar_one_or_none()
     if role_id is None:
         logger.warning(
-            "Role '%s' not seeded in tenant; user_id=%d created without user_roles entry",
-            role_name,
-            user_id,
+            "Role '%s' not seeded in tenant; user_id=%s created without user_roles entry",
+            log_safe(role_name),
+            log_safe(user_id),
         )
         return
     await db.execute(

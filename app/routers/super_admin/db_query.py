@@ -9,6 +9,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.dependencies import TokenData, get_current_user, require_permission
+from app.core.log_safety import log_safe
 from app.schemas.db_query import DBQueryRequest, DBQueryResponse, DBQueryWarning
 from app.services.db_query_service import analyse_sql, execute_sql
 
@@ -37,10 +38,10 @@ async def run_query(
         )
 
     logger.warning(
-        "DB QUERY EXECUTE user=%s tenant=%s sql=%r",
-        current_user.email,
-        data.tenant_slug,
-        data.sql[:500],
+        "DB QUERY EXECUTE user=%s tenant=%s sql=%s",
+        log_safe(current_user.email),
+        log_safe(data.tenant_slug),
+        log_safe(repr(data.sql[:500])),
     )
     try:
         outcome = await execute_sql(data.tenant_slug, data.sql, limit=data.limit)

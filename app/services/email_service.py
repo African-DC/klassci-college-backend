@@ -7,6 +7,7 @@ from email.mime.text import MIMEText
 from pathlib import Path
 
 from app.core.config import settings
+from app.core.log_safety import log_safe
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ def send_email(
     (best-effort — n'interrompt pas le flow appelant).
     """
     if not _is_configured():
-        logger.warning("SMTP not configured — email to %s skipped", to_email)
+        logger.warning("SMTP not configured — email to %s skipped", log_safe(to_email))
         return False
 
     msg = MIMEMultipart("alternative")
@@ -65,10 +66,10 @@ def send_email(
             if settings.SMTP_USER and settings.SMTP_PASSWORD:
                 server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
             server.sendmail(settings.SMTP_FROM_EMAIL, to_email, msg.as_string())
-        logger.info("Email sent to %s — subject: %s", to_email, subject)
+        logger.info("Email sent to %s — subject: %s", log_safe(to_email), log_safe(subject))
         return True
     except Exception:
-        logger.exception("Failed to send email to %s", to_email)
+        logger.exception("Failed to send email to %s", log_safe(to_email))
         return False
 
 

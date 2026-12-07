@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-03T10:54:00Z",
+  "generated_at": "2026-12-07T16:02:19Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -3199,6 +3199,13 @@
             "audience": [
               "admin",
               "directeur"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Une saisie contenant un saut de ligne ne peut plus fabriquer de fausses entrées dans les journaux du serveur : chaque événement reste sur une seule ligne",
+            "audience": [
+              "devops"
             ],
             "pull_request": null
           }
