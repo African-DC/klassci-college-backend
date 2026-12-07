@@ -50,4 +50,4 @@ async def category_labels(db: AsyncSession, ids: set[int]) -> dict[int, str]:
     rows = await db.execute(
         select(FundingCategory.id, FundingCategory.name).where(FundingCategory.id.in_(ids))
     )
-    return {category_id: name for category_id, name in rows}
+    return dict(rows.tuples().all())
