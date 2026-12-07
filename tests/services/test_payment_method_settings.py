@@ -128,7 +128,11 @@ def db() -> Iterator[tuple[Any, Session]]:
         session.execute(insert(Base.metadata.tables["role_permissions"]), links)
         session.execute(
             insert(Base.metadata.tables["permissions"]),
-            {"id": PERM_FUNDING, "slug": f"payments:method:{INSTITUTIONAL_FUNDING}", "name": "Funding"},
+            {
+                "id": PERM_FUNDING,
+                "slug": f"payments:method:{INSTITUTIONAL_FUNDING}",
+                "name": "Funding",
+            },
         )
         session.flush()
         yield _AsyncBridge(session), session

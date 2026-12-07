@@ -44,8 +44,8 @@ async def _actor(db: AsyncSession, tag: str, slugs: set[str]) -> TokenData:
     )
     role = await _add(db, Role(name=tag))
     permissions = (
-        await db.execute(select(Permission).where(Permission.slug.in_(slugs)))
-    ).scalars().all()
+        (await db.execute(select(Permission).where(Permission.slug.in_(slugs)))).scalars().all()
+    )
     assert {p.slug for p in permissions} == slugs
     db.add_all([RolePermission(role_id=role.id, permission_id=p.id) for p in permissions])
     db.add(UserRole(user_id=user.id, role_id=role.id))
@@ -55,7 +55,8 @@ async def _actor(db: AsyncSession, tag: str, slugs: set[str]) -> TokenData:
 
 async def _enrollment(db: AsyncSession, tag: str) -> tuple[int, int]:
     year = await _add(
-        db, AcademicYear(name=tag[:20], start_date=date(2026, 9, 1), end_date=date(2027, 7, 1)),
+        db,
+        AcademicYear(name=tag[:20], start_date=date(2026, 9, 1), end_date=date(2027, 7, 1)),
     )
     level = await _add(db, Level(name=tag))
     classroom = await _add(db, Class(name=tag, level_id=level.id))
@@ -91,9 +92,7 @@ async def test_institutional_lifecycle_real_mysql(monkeypatch: pytest.MonkeyPatc
     tag = f"fund-{uuid4().hex}"
     monkeypatch.setattr(recording, "dispatch_payment_notification", AsyncMock())
     monkeypatch.setattr(lifecycle, "dispatch_payment_notification", AsyncMock())
-    monkeypatch.setattr(
-        recording.enrollment_notifications, "prevenir_du_versement", AsyncMock()
-    )
+    monkeypatch.setattr(recording.enrollment_notifications, "prevenir_du_versement", AsyncMock())
     try:
         async with engine.connect() as connection:
             transaction = await connection.begin()
@@ -114,7 +113,11 @@ async def test_institutional_lifecycle_real_mysql(monkeypatch: pytest.MonkeyPatc
                     maker = await _actor(
                         db,
                         tag + "-maker",
-                        {"payments:create", "payments:method:institutional_funding", "funding:validate"},
+                        {
+                            "payments:create",
+                            "payments:method:institutional_funding",
+                            "funding:validate",
+                        },
                     )
                     checker = await _actor(db, tag + "-checker", {"funding:validate"})
                     enrollment_id, fee_id = await _enrollment(db, tag)
@@ -156,7 +159,9 @@ async def test_institutional_lifecycle_real_mysql(monkeypatch: pytest.MonkeyPatc
                             reason="Justificatif bancaire vérifié",
                         )
                     with pytest.raises(PermissionDeniedError):
-                        await lifecycle.validate_payment(db, payment.id, validated_by=checker.user_id)
+                        await lifecycle.validate_payment(
+                            db, payment.id, validated_by=checker.user_id
+                        )
                     # Archive and rename: a previously recorded payment keeps its snapshot.
                     org = await db.get(FundingOrganization, org_id)
                     assert org is not None
