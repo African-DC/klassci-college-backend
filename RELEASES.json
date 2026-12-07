@@ -10,6 +10,31 @@
       "sections": {
         "Added": [
           {
+            "text": "Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié et filtre financeur exact dans le journal et les exports",
+            "audience": [
+              "comptable",
+              "direction",
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs",
+            "audience": [
+              "direction",
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Catalogue configurable des organismes financeurs et de leurs catégories, avec archivage et autorisations distinctes",
+            "audience": [
+              "direction",
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
             "text": "Spotlight : recherchez vos dossiers autorisés et consultez les inscriptions, absences, évaluations en attente et lignes de frais impayées",
             "audience": [
               "administration"
