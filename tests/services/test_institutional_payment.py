@@ -69,7 +69,9 @@ async def test_inactive_or_missing_organization_refused(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_school_must_enable_even_if_permission_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_school_must_enable_even_if_permission_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(
         funding_policy,
         "get_settings",

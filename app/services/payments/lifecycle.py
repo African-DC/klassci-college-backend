@@ -182,10 +182,7 @@ async def cancel_payment(
                 )
             policy = await funding_policy.get_settings(db, lock=True)
             await funding_policy.ensure_checker(db, funding_actor, payment.received_by, policy)
-        elif (
-            payment.method == INSTITUTIONAL_FUNDING
-            and current == PaymentStatus.PENDING.value
-        ):
+        elif payment.method == INSTITUTIONAL_FUNDING and current == PaymentStatus.PENDING.value:
             raise PermissionDeniedError("funding:validate")
         elif not may_cancel_any:
             await ensure_cashier_may_correct(db, payment, cancelled_by, geste="annulé")

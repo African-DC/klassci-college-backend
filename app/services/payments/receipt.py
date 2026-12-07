@@ -157,7 +157,9 @@ async def get_family_receipt_pdf(
 
 async def _render_receipt(db: AsyncSession, payment: Payment, *, family: bool = False) -> bytes:
     if payment.method == INSTITUTIONAL_FUNDING and payment.status == PaymentStatus.PENDING.value:
-        raise BusinessValidationError("La prise en charge doit être validée avant émission du reçu.")
+        raise BusinessValidationError(
+            "La prise en charge doit être validée avant émission du reçu."
+        )
     # Même résolution que la liste des versements : l'élève vivant d'abord,
     # l'identité figée ensuite. Un reçu réimprimé après la suppression d'une
     # fiche doit rester opposable, donc porter un nom.

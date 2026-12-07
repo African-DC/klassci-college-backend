@@ -158,7 +158,9 @@ def render_payments_journal_html(journal: PaymentsJournal, school_settings: dict
 
     par_financeur = ""
     if journal.by_funding_organization:
-        par_financeur = ui.section_title("Par organisme financeur (versements validés)", theme=theme)
+        par_financeur = ui.section_title(
+            "Par organisme financeur (versements validés)", theme=theme
+        )
         par_financeur += ui.premium_table(
             headers=[
                 "Organisme financeur",

@@ -28,7 +28,9 @@ def policy(allow_self: bool = False) -> FundingPolicy:
 def test_inconsistent_policy_is_refused() -> None:
     with pytest.raises(ValidationError):
         FundingPolicy(
-            funding_enabled=True, funding_validation_required=False, funding_allow_self_validation=True
+            funding_enabled=True,
+            funding_validation_required=False,
+            funding_allow_self_validation=True,
         )
 
 

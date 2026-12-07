@@ -164,10 +164,7 @@ def _attend_validation(payment: Payment) -> bool:
     greenlet, qui rendrait un 500 sur l'encaissement pour un simple libelle
     d'ecran.
     """
-    if (
-        payment.method == INSTITUTIONAL_FUNDING
-        and payment.status != PaymentStatus.COMPLETED.value
-    ):
+    if payment.method == INSTITUTIONAL_FUNDING and payment.status != PaymentStatus.COMPLETED.value:
         return False
     inscription = getattr(payment, "enrollment", None)
     if inscription is None:
