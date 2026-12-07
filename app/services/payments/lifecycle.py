@@ -23,6 +23,7 @@ from app.services.payments._correction import ensure_cashier_may_correct, motif_
 from app.services.payments._notification import dispatch_payment_notification
 from app.services.payments._response import payment_to_response
 from app.services.payments._state import VALID_TRANSITIONS, status_value
+from app.services.payments.pending_validation import lock_and_check_pending
 
 
 async def _load_payment_for_transition(db: AsyncSession, payment_id: int) -> Payment:
@@ -68,17 +69,10 @@ async def validate_payment(
         current = payment.status
         _ensure_transition_allowed(current, "completed")
 
+        splits, paid_before = await lock_and_check_pending(db, payment)
         payment.status = PaymentStatus.COMPLETED.value
-        await db.flush()
-
-        touches = []
-        for allocation in payment.allocations:
-            fee = await repo.get_enrollment_fee_for_update(db, allocation.enrollment_fee_id)
-            if fee is not None:
-                touches.append(fee)
-        verses = await paid_for_fees(db, touches)
-        for fee in touches:
-            recompute_fee_status(fee, verses.get(fee.id, Decimal("0")))
+        for fee, amount in splits:
+            recompute_fee_status(fee, paid_before.get(fee.id, Decimal("0")) + amount)
         await db.flush()
 
         await audit_log(
