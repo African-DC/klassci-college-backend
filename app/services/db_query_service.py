@@ -1,8 +1,10 @@
 """Preview arbitrary SQL without executing it; run only fixed read-only diagnostics."""
 
+import logging
 import re
 import time
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Final
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,6 +14,8 @@ from app.core.config import settings
 from app.core.database import SYSTEM_DATABASES, tenant_database_url
 from app.core.exceptions import PermissionDeniedError
 from app.services.tenants._engine import short_lived_engine
+
+logger = logging.getLogger("klassci.audit")
 
 _DANGER_PATTERNS = [
     (re.compile(r"\bDROP[ \t]+(TABLE|DATABASE|INDEX|VIEW)\b", re.IGNORECASE), "DROP_STATEMENT"),
@@ -174,30 +178,28 @@ def analyse_sql(sql: str) -> list[dict[str, str]]:
     return warnings
 
 
-def diagnostic_statement(sql: str) -> TextClause:
-    """Translate exact allowlisted diagnostics to trusted constant statements.
+#: Requête normalisée -> SQL constant de confiance. Seule voie vers le moteur :
+#: le texte saisi sert de clé de recherche et n'est jamais exécuté.
+_APPROVED_DIAGNOSTICS: Final[Mapping[str, str]] = {
+    "SELECT 1": "SELECT 1",
+    "SELECT COUNT(*) FROM STUDENTS": "SELECT COUNT(*) FROM students",
+    "SELECT COUNT(*) FROM ENROLLMENTS": "SELECT COUNT(*) FROM enrollments",
+    "SELECT COUNT(*) FROM PAYMENTS": "SELECT COUNT(*) FROM payments",
+}
 
-    No request text, identifier or literal is interpolated into SQL. This is
-    intentionally not a general SQL parser or a SELECT-prefix allowlist.
+
+def approved_diagnostic(sql: str) -> TextClause | None:
+    """Le diagnostic approuvé correspondant à ce SQL, ou None.
+
+    Correspondance exacte après normalisation des espaces et de la casse.
+    Aucun identifiant ni littéral saisi n'est recopié dans la requête.
     """
-    normalized = " ".join(sql.strip().split()).upper()
-    if normalized == "SELECT 1":
-        return text("SELECT 1")
-    if normalized == "SELECT COUNT(*) FROM STUDENTS":
-        return text("SELECT COUNT(*) FROM students")
-    if normalized == "SELECT COUNT(*) FROM ENROLLMENTS":
-        return text("SELECT COUNT(*) FROM enrollments")
-    if normalized == "SELECT COUNT(*) FROM PAYMENTS":
-        return text("SELECT COUNT(*) FROM payments")
-    raise PermissionDeniedError("Only approved read-only diagnostics can be executed")
+    constant = _APPROVED_DIAGNOSTICS.get(" ".join(sql.strip().split()).upper())
+    return None if constant is None else text(constant)
 
 
-async def execute_sql(
-    tenant_slug: str,
-    sql: str,
-    *,
-    limit: int,
-) -> dict[str, Any]:
+def _authorise(tenant_slug: str, sql: str, limit: int) -> TextClause:
+    """Porte unique d'exécution : tout refus lève avant l'ouverture d'une connexion."""
     from app.core.slug import validate_tenant_slug
 
     validate_tenant_slug(tenant_slug)
@@ -205,9 +207,28 @@ async def execute_sql(
         raise PermissionDeniedError("System database is not a tenant")
     if not settings.DB_DIAGNOSTICS_ENABLED:
         raise PermissionDeniedError("DB diagnostics are disabled")
-    statement = diagnostic_statement(sql)
+    statement = approved_diagnostic(sql)
+    if statement is None:
+        raise PermissionDeniedError("Only approved read-only diagnostics can be executed")
     if not 1 <= limit <= 10_000:
         raise ValueError("Invalid diagnostic row limit")
+    return statement
+
+
+async def execute_sql(
+    tenant_slug: str,
+    sql: str,
+    *,
+    limit: int,
+    actor_id: int,
+) -> dict[str, Any]:
+    statement = _authorise(tenant_slug, sql, limit)
+    logger.warning(
+        "DB DIAGNOSTIC user_id=%s tenant=%s operation=%s",
+        actor_id,
+        tenant_slug,
+        statement.text,
+    )
     start = time.perf_counter()
     async with short_lived_engine(tenant_database_url(tenant_slug), pool_pre_ping=True) as engine:
         async with engine.connect() as conn:

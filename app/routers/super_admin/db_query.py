@@ -1,17 +1,14 @@
 """SQL preview and allowlisted read-only platform diagnostics."""
 
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.config import settings
 from app.core.dependencies import TokenData, get_current_user, require_permission
 from app.core.exceptions import PermissionDeniedError
 from app.schemas.db_query import DBQueryRequest, DBQueryResponse, DBQueryWarning
-from app.services.db_query_service import analyse_sql, diagnostic_statement, execute_sql
+from app.services.db_query_service import analyse_sql, approved_diagnostic, execute_sql
 
 router = APIRouter(prefix="/db", tags=["super-admin"])
-logger = logging.getLogger("klassci.audit")
 
 
 @router.post(
@@ -26,15 +23,10 @@ async def run_query(
 ) -> DBQueryResponse:
     if current_user.tenant_id != settings.LOCAL_TENANT_ID:
         raise PermissionDeniedError("Platform session required")
-    if not data.dry_run and not settings.DB_DIAGNOSTICS_ENABLED:
-        raise PermissionDeniedError("DB diagnostics are disabled")
-    warnings_data = analyse_sql(data.sql)
-    warnings = [DBQueryWarning(**w) for w in warnings_data]
+    warnings = [DBQueryWarning(**w) for w in analyse_sql(data.sql)]
 
     if data.dry_run:
-        try:
-            diagnostic_statement(data.sql)
-        except PermissionDeniedError:
+        if approved_diagnostic(data.sql) is None:
             warnings.append(
                 DBQueryWarning(
                     code="PREVIEW_ONLY",
@@ -48,15 +40,13 @@ async def run_query(
             warnings=warnings,
         )
 
-    statement = diagnostic_statement(data.sql)
-    logger.warning(
-        "DB DIAGNOSTIC user_id=%s tenant=%s operation=%s",
-        current_user.user_id,
-        data.tenant_slug,
-        str(statement),
-    )
     try:
-        outcome = await execute_sql(data.tenant_slug, data.sql, limit=data.limit)
+        outcome = await execute_sql(
+            data.tenant_slug,
+            data.sql,
+            limit=data.limit,
+            actor_id=current_user.user_id,
+        )
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

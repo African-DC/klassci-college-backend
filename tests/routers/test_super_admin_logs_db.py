@@ -254,14 +254,14 @@ def test_db_query_execution_disabled_by_default(monkeypatch) -> None:
     monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", False)
     _override()
     try:
-        with patch("app.routers.super_admin.db_query.execute_sql") as mock_exec:
+        with patch("app.services.db_query_service.short_lived_engine") as engine:
             with TestClient(app) as client:
                 resp = client.post(
                     "/super-admin/db/query",
                     json={"tenant_slug": "local", "sql": "SELECT 1", "dry_run": False},
                 )
         assert resp.status_code == 403
-        mock_exec.assert_not_called()
+        engine.assert_not_called()
     finally:
         _clear()
 
@@ -292,7 +292,7 @@ def test_unapproved_sql_cannot_execute_even_when_diagnostics_enabled(monkeypatch
     monkeypatch.setattr(settings, "DB_DIAGNOSTICS_ENABLED", True)
     _override()
     try:
-        with patch("app.routers.super_admin.db_query.execute_sql") as mock_exec:
+        with patch("app.services.db_query_service.short_lived_engine") as engine:
             with TestClient(app) as client:
                 body = {"tenant_slug": "local", "sql": "SELECT email FROM users"}
                 preview = client.post("/super-admin/db/query", json={**body, "dry_run": True})
@@ -300,6 +300,6 @@ def test_unapproved_sql_cannot_execute_even_when_diagnostics_enabled(monkeypatch
                 assert "PREVIEW_ONLY" in [w["code"] for w in preview.json()["warnings"]]
                 result = client.post("/super-admin/db/query", json={**body, "dry_run": False})
                 assert result.status_code == 403
-        mock_exec.assert_not_called()
+        engine.assert_not_called()
     finally:
         _clear()
