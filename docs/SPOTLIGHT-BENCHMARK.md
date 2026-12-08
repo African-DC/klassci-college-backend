@@ -177,10 +177,12 @@ ne conserve que les effectifs anonymisés. Aucun changement de déploiement rée
 
 ## Lot 70 — classes, matricules partiels, homonymes et totaux
 
-Subtitre élève : « classe · matricule », classe de l'année courante seulement
-(scalaire corrélé, au plus une valeur par élève, aucune jointure qui duplique
-un élève inscrit deux fois). Homonymes : à score égal, l'élève inscrit
-cette année passe avant les autres (EXISTS corrélé dans ORDER BY et dans le
+Subtitre élève : « classe · matricule ». La classe vient de l'inscription en
+vigueur, selon la règle de `enrollment_in_force` : refus et annulations exclus,
+année courante d'abord, puis la plus récente déjà commencée. Scalaire corrélé,
+une valeur par élève, aucune jointure qui duplique un élève. Homonymes : à
+score égal, l'élève dont l'inscription en vigueur est de l'année courante passe
+avant les autres (même sous-requête corrélée, dans ORDER BY et dans le
 classement Python), puis le nom. Le total par type renvoyé est un COUNT borné
 à 1 000 lignes sur le même prédicat que le fournisseur, en un seul UNION ALL
 (un aller-retour SQL). Une valeur égale à 1 000 signifie « 1 000 ou plus ».
@@ -188,8 +190,9 @@ Pour une recherche floue, le total ne descend jamais sous le nombre renvoyé.
 
 Matricule partiel : à partir de trois chiffres seulement. Le préfixe utilise
 l'index unique de `enrollment_number`. Le suffixe (`LIKE '%fragment'`) ne peut
-pas utiliser un index B-tree : c'est un parcours des élèves non archivés,
-limité par LIMIT. Deux chiffres restent exacts. Score 96, sous le matricule
+pas utiliser un index B-tree : c'est un parcours non borné des élèves non
+archivés. LIMIT borne les lignes renvoyées, pas les lignes lues ; aucun coût
+n'est mesuré. Deux chiffres restent exacts. Score 96, sous le matricule
 exact (110), au-dessus d'un simple préfixe de nom (95).
 
 Classes : « 6 A » et « 6A » se développent comme « 6e A » et « 6ème A », sans
