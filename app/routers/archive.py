@@ -24,8 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_permission
 from app.schemas.admin import ArchiveRequest
-from app.schemas.archive import ArchiveListResponse
-from app.services import admin_service, archive_service, recycle_bin
+from app.schemas.archive import (
+    ArchiveListResponse,
+    TrashRetentionResponse,
+    TrashRetentionUpdate,
+)
+from app.services import admin_service, archive_service, recycle_bin, trash_retention_service
 from app.services.archive_service import ArchivableKind
 
 router = APIRouter(prefix="/admin", tags=["archive"])
@@ -47,6 +51,42 @@ async def list_archive(
 ) -> ArchiveListResponse:
     """Corbeille paginée, de la fiche la plus récemment mise de côté à la plus ancienne."""
     return await recycle_bin.list_bin(db, entity_type=entity_type, page=page, size=size)
+
+
+PURGE_PERMISSION = "archive:purge"
+
+
+def _motif(data: ArchiveRequest | None) -> str | None:
+    """Le motif, s'il a été envoyé : le corps de la requête est facultatif."""
+    return data.reason if data is not None else None
+
+
+@router.get("/archive/retention", response_model=TrashRetentionResponse)
+async def read_trash_retention(
+    _: None = require_permission("archive:read"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> TrashRetentionResponse:
+    """Le délai de suppression automatique des élèves sans trace (`null` = jamais)."""
+    days, since = await trash_retention_service.current_policy(db)
+    return TrashRetentionResponse(trash_retention_days=days, trash_retention_since=since)
+
+
+@router.put("/archive/retention", response_model=TrashRetentionResponse)
+async def update_trash_retention(
+    data: TrashRetentionUpdate,
+    current_user: TokenData = Depends(get_current_user),
+    _: None = require_permission("admin:academic-years:update"),
+    __: None = require_permission(PURGE_PERMISSION),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> TrashRetentionResponse:
+    """Change le délai. Réservé à la direction : c'est le seul réglage qui conduit à des suppressions."""
+    school = await trash_retention_service.update_retention(
+        db, data.trash_retention_days, actor_id=current_user.user_id
+    )
+    return TrashRetentionResponse(
+        trash_retention_days=school.trash_retention_days,
+        trash_retention_since=school.trash_retention_since,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,8 +131,6 @@ BINS: dict[str, _Bin] = {
     ),
 }
 
-PURGE_PERMISSION = "archive:purge"
-
 
 def _mount(entity: str, bin_: _Bin) -> None:
     """Expose les trois gestes d'une sorte de fiche."""
@@ -113,13 +151,13 @@ def _mount(entity: str, bin_: _Bin) -> None:
     )
     async def _archive(
         record_id: identifiant,
-        data: ArchiveRequest,
+        data: ArchiveRequest | None = None,
         current_user: TokenData = Depends(get_current_user),
         _: None = may_archive,
         db: AsyncSession = Depends(get_tenant_db),
     ) -> None:
         await archive_service.archive_record(
-            db, kind, record_id, reason=data.reason, actor_id=current_user.user_id
+            db, kind, record_id, reason=_motif(data), actor_id=current_user.user_id
         )
 
     @router.post(
@@ -150,13 +188,13 @@ def _mount(entity: str, bin_: _Bin) -> None:
     )
     async def _purge(
         record_id: identifiant,
-        data: ArchiveRequest,
+        data: ArchiveRequest | None = None,
         current_user: TokenData = Depends(get_current_user),
         _: None = may_purge,
         db: AsyncSession = Depends(get_tenant_db),
     ) -> None:
         await archive_service.purge_record(
-            db, kind, record_id, reason=data.reason, actor_id=current_user.user_id
+            db, kind, record_id, reason=_motif(data), actor_id=current_user.user_id
         )
 
 
