@@ -25,7 +25,7 @@ from app.services.installments.overview_documents import (
 ExportFormat = Literal["pdf", "xlsx"]
 
 
-async def _scope_labels(
+async def scope_labels(
     db: AsyncSession, academic_year_id: int, class_id: int | None
 ) -> tuple[str, str]:
     """Nom de l'année et de la classe, ou une erreur explicite si l'une manque."""
@@ -57,7 +57,7 @@ async def export_overview(
     une erreur explicite au-delà : aucun export tronqué n'est présenté comme
     complet.
     """
-    year, class_name = await _scope_labels(db, academic_year_id, class_id)
+    year, class_name = await scope_labels(db, academic_year_id, class_id)
     data = await overview(
         db,
         academic_year_id=academic_year_id,
