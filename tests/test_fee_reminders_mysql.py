@@ -37,7 +37,9 @@ async def connection() -> AsyncIterator[AsyncConnection]:
 
 
 def _session(connection: AsyncConnection) -> AsyncSession:
-    return AsyncSession(bind=connection, join_transaction_mode="create_savepoint")
+    return AsyncSession(
+        bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
+    )
 
 
 @pytest.mark.asyncio
