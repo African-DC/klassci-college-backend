@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T00:20:03Z",
+  "generated_at": "2026-12-08T02:41:29Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,21 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Bilan des inscriptions refusées ou annulées qui gardent des versements encaissés, en lecture seule ; rien n'est corrigé automatiquement",
+            "audience": [
+              "direction",
+              "comptable"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Paramètres : la politique du trop-perçu est réglable ; seule la mise en refus est disponible pour l'instant",
+            "audience": [
+              "direction"
+            ],
+            "pull_request": 584
+          },
           {
             "text": "Corbeille : suppression définitive automatique, après un délai choisi par l'établissement (30, 90, 180 ou 365 jours, ou jamais), des seuls élèves sans aucun versement, note, bulletin, présence ni document ; la direction est prévenue par courriel sept jours avant",
             "audience": [
@@ -1420,6 +1435,15 @@
           }
         ],
         "Fixed": [
+          {
+            "text": "Inscription : un dossier qui a reçu de l'argent ne peut plus être refusé ni annulé tant que ces versements existent ; le message indique le montant à annuler d'abord, et l'argent ne disparaît plus des retards ni du portail des familles",
+            "audience": [
+              "direction",
+              "administration",
+              "comptable"
+            ],
+            "pull_request": 584
+          },
           {
             "text": "Inscription : un matricule déjà porté par un élève dans la corbeille est refusé avec un message qui renvoie vers la restauration, au lieu d'une erreur technique",
             "audience": [
