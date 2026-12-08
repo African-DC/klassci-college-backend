@@ -56,3 +56,5 @@ def test_bare_grade_needs_a_grade_and_a_short_section() -> None:
     assert "5e b" in class_prefixes("5 B")
     assert class_prefixes("6000000") == ("6000000",)
     assert class_prefixes("2 A") == ("2 A",)
+    assert class_prefixes("412") == ("412",)
+    assert class_prefixes("6 12") == ("6 12",)

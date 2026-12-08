@@ -19,9 +19,10 @@ ALIASES = sorted(
     ((normalize(alias), group) for group in LEVEL_ALIASES for alias in group),
     key=lambda item: -len(item[0]),
 )
-# A bare collège number ("6 A", "6A") names the same grade as "6e A" or "6ème A".
-# Lycée numbers stay word-based: a bare "2" is ambiguous between 2nde and 2e.
-_BARE_COLLEGE_GRADE = re.compile(r"([3-6])\s*(?:eme|e)?\s*([a-z][0-9]?|[0-9]{1,2})")
+# A bare collège number followed by a letter section ("6 A", "6A", "6a1") names the
+# same grade as "6e A" or "6ème A". Digits alone never do: "412" is a matricule
+# fragment, not a grade. Lycée numbers stay word-based: a bare "2" is ambiguous.
+_BARE_COLLEGE_GRADE = re.compile(r"([3-6])\s*(?:eme|e)?\s*([a-z][0-9]?)")
 _COLLEGE_GROUPS = {
     digit: next(group for group in LEVEL_ALIASES if group[0] == f"{digit}e") for digit in "3456"
 }
