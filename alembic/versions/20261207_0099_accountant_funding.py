@@ -1,6 +1,6 @@
 """Le comptable peut saisir un versement institutionnel.
 
-Revision ID: 0099_accountant_institutional_funding
+Revision ID: 0099_accountant_funding
 Revises: 0098_trash_retention
 
 Ajoute uniquement le droit d'enregistrer un versement de financeur au
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0099_accountant_institutional_funding"
+revision = "0099_accountant_funding"
 down_revision = "0098_trash_retention"
 branch_labels = None
 depends_on = None
