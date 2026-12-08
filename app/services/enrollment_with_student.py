@@ -17,7 +17,7 @@ from app.services import (
 )
 from app.services import enrollment_creation_steps as steps
 from app.services.enrollment_arrears import ArrearsClearance
-from app.services.matricule_service import generate_enrollment_number
+from app.services.matricule_service import ensure_matricule_free, generate_enrollment_number
 
 
 async def create_enrollment_with_student(
@@ -85,6 +85,7 @@ async def _create_student(
     db: AsyncSession, data: EnrollmentWithStudentCreate, class_: Class
 ) -> Student:
     """Crée l'élève et lui donne son matricule, saisi ou généré."""
+    await ensure_matricule_free(db, data.enrollment_number)
     # 1. Create student
     student = Student(
         first_name=data.first_name,

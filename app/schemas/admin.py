@@ -1222,8 +1222,9 @@ class PromotionExecuteResponse(BaseModel):
 class ArchiveRequest(BaseModel):
     """Motif d'un geste de corbeille — mise à la corbeille ou suppression définitive.
 
-    Obligatoire : sans lui, le journal dirait qu'une fiche a disparu sans dire
-    pourquoi, ce qui ne vaut guère mieux que pas de trace du tout.
+    Facultatif pour la mise à la corbeille : sans motif, le journal garde une
+    mention neutre. Obligatoire pour la suppression définitive, qui le refuse
+    en français si le motif manque ou est trop court.
 
     Il voyage dans le corps de la requête, y compris pour la suppression
     définitive. Un motif passé en paramètre d'URL finirait recopié dans les
@@ -1231,4 +1232,12 @@ class ArchiveRequest(BaseModel):
     exclu pour vol » n'a rien à faire dans une adresse.
     """
 
-    reason: str = Field(min_length=10, max_length=500)
+    reason: str | None = Field(default=None, min_length=10, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _motif_blanc_est_absent(cls, valeur: object) -> object:
+        """Un motif fait d'espaces, ou vide, équivaut à un motif absent."""
+        if isinstance(valeur, str) and not valeur.strip():
+            return None
+        return valeur
