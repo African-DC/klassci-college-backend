@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T02:49:18Z",
+  "generated_at": "2026-12-08T03:00:48Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -36,6 +36,21 @@
               "administration"
             ],
             "pull_request": null
+          },
+          {
+            "text": "Bilan des inscriptions refusées ou annulées qui gardent des versements encaissés, en lecture seule ; rien n'est corrigé automatiquement",
+            "audience": [
+              "direction",
+              "comptable"
+            ],
+            "pull_request": 584
+          },
+          {
+            "text": "Paramètres : la politique du trop-perçu est réglable ; seule la mise en refus est disponible pour l'instant",
+            "audience": [
+              "direction"
+            ],
+            "pull_request": 584
           },
           {
             "text": "Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations",
@@ -1464,6 +1479,15 @@
           }
         ],
         "Fixed": [
+          {
+            "text": "Inscription : un dossier qui a reçu de l'argent ne peut plus être refusé ni annulé tant que ces versements existent ; le message indique le montant à annuler d'abord, et l'argent ne disparaît plus des retards ni du portail des familles",
+            "audience": [
+              "direction",
+              "administration",
+              "comptable"
+            ],
+            "pull_request": 584
+          },
           {
             "text": "Accord de paiement : une remise accordée après l'accord réduit ses dernières échéances ; la famille n'est plus déclarée en retard ni ses documents retenus à tort",
             "audience": [
