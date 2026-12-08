@@ -15,6 +15,7 @@ celery_app = Celery(
         "app.tasks.audit_tasks",
         "app.tasks.cash_tasks",
         "app.tasks.handoff_tasks",
+        "app.tasks.trash_tasks",
     ],
 )
 
@@ -37,10 +38,18 @@ celery_app.conf.update(
 # être committé avant qu'on fige le théorique de sa journée.
 _SWEEP_HOUR_UTC, _SWEEP_MINUTE_UTC = school_time_as_utc(0, 10)
 
+# Suppression automatique de la corbeille : une demi-heure après la clôture de
+# caisse, à une heure où l'école ne saisit plus rien. Même conversion d'heure.
+_TRASH_HOUR_UTC, _TRASH_MINUTE_UTC = school_time_as_utc(0, 30)
+
 celery_app.conf.beat_schedule = {
     "cash-close-stale-sessions": {
         "task": "cash.close_stale_sessions_all_tenants",
         "schedule": crontab(hour=_SWEEP_HOUR_UTC, minute=_SWEEP_MINUTE_UTC),
+    },
+    "trash-sweep-daily": {
+        "task": "trash.sweep_all_tenants",
+        "schedule": crontab(hour=_TRASH_HOUR_UTC, minute=_TRASH_MINUTE_UTC),
     },
     # Le sas des dépôts par téléphone, balayé au quart d'heure et non la nuit.
     #

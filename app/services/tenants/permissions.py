@@ -349,6 +349,9 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
             "payments:read",
             "payments:create",
             *_ALL_PAYMENT_METHODS,
+            # Versement de financeur : saisie seulement. La validation
+            # (`funding:validate`) et l'autovalidation restent à la direction.
+            "payments:method:institutional_funding",
             *_CAISSE_SUPERVISION,
             "audit:read:financial",
             "discounts:read",
