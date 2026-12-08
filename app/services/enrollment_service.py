@@ -27,6 +27,7 @@ from app.schemas.enrollment import (
 from app.schemas.enrollment_profile import PROFILE_FIELDS
 from app.services import (
     enrollment_arrears,
+    enrollment_closure,
     enrollment_fees,
     enrollment_profile,
     enrollment_validation,
@@ -214,6 +215,8 @@ async def update_enrollment(
     plan = _plan_edit(enrollment, data, peut_valider=peut_valider)
 
     async with db.begin_nested():
+        # En premier : la garde verrouille la ligne de l'inscription avant toute écriture.
+        await enrollment_closure.ensure_closable(db, enrollment_id, data.status)
         if plan.class_changed:
             await steps.ensure_class_has_room(db, data.class_id, enrollment.academic_year_id)
         await _write_edit(db, enrollment, data, plan)
