@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T01:39:56Z",
+  "generated_at": "2026-12-08T02:04:26Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,14 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 608
+          },
           {
             "text": "Balance âgée : ce que chaque famille doit, rangé par ancienneté de retard, avec totaux par classe et exports Excel ou PDF",
             "audience": [

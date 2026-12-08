@@ -9,6 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations *(comptable, direction)* (#608)
 - Balance âgée : ce que chaque famille doit, rangé par ancienneté de retard, avec totaux par classe et exports Excel ou PDF *(comptable, direction)* (#606)
 - Corbeille : suppression définitive automatique, après un délai choisi par l'établissement (30, 90, 180 ou 365 jours, ou jamais), des seuls élèves sans aucun versement, note, bulletin, présence ni document ; la direction est prévenue par courriel sept jours avant *(direction, administration)*
 - Corbeille : la liste indique pour chaque élève la date de suppression automatique prévue, ou la raison pour laquelle il reste *(administration, direction)*
