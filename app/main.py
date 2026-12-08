@@ -31,6 +31,7 @@ from app.routers.dashboard import router as dashboard_router
 from app.routers.deep_report import router as deep_report_router
 from app.routers.dren_stats import router as dren_stats_router
 from app.routers.duplicates import router as duplicates_router
+from app.routers.enrollment_closures import router as enrollment_closures_router
 from app.routers.enrollment_in_kind import router as enrollment_in_kind_router
 from app.routers.enrollment_options import router as enrollment_options_router
 from app.routers.enrollment_payments import router as enrollment_payments_router
@@ -165,6 +166,7 @@ app.include_router(whats_new_router)
 app.include_router(payment_method_settings_router)
 app.include_router(funding_catalog_router)
 app.include_router(funding_policy_router)
+app.include_router(enrollment_closures_router)
 app.include_router(arrears_policy_router)
 app.include_router(promotions_router)
 app.include_router(public_verify_router)

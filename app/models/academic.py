@@ -337,6 +337,10 @@ class SchoolSettings(Base, TimestampMixin):
     funding_allow_self_validation: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    # Politique du trop-percu (migration 0100). Seule `refuser` est livree.
+    funding_surplus_policy: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="refuser", server_default="refuser"
+    )
     motto: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Seconde ligne de devise, imprimee en italique sous l'en-tete des actes
     # administratifs (« Soyons des citoyens responsables pour une ecole de
