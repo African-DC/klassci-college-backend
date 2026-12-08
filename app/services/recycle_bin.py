@@ -20,6 +20,7 @@ from app.models.enrollment import Enrollment
 from app.models.user import Parent, StaffProfile, Student, TeacherProfile
 from app.repositories.audit_repository import actor_names
 from app.schemas.archive import ArchivedEntryResponse, ArchiveListResponse
+from app.services import trash_retention_service
 
 #: Article affiché devant le nom, par type de fiche. Le même que celui des
 #: gestes d'archivage : l'écran doit nommer la fiche comme le journal la nomme.
@@ -120,6 +121,31 @@ def ensure_known_entity_type(entity_type: str | None) -> str | None:
     return entity_type
 
 
+async def _annotate_delays(db: AsyncSession, page_entries: list[dict[str, Any]]) -> None:
+    """Ajoute la date de suppression automatique et le motif de conservation.
+
+    Deux requêtes pour toute la page, quel que soit son nombre de lignes : le
+    délai de l'école, puis les traces de tous les élèves de la page d'un coup.
+    """
+    days, since = await trash_retention_service.current_policy(db)
+    traces = await trash_retention_service.trace_labels(
+        db, [e["entity_id"] for e in page_entries if e["entity_type"] == "student"]
+    )
+    for entry in page_entries:
+        if entry["entity_type"] != "student":
+            entry["auto_delete_at"] = None
+            entry["kept_reason"] = None
+            continue
+        due, kept = trash_retention_service.annotate(
+            archived_at=entry["archived_at"],
+            since=since,
+            days=days,
+            labels=traces.get(entry["entity_id"], ()),
+        )
+        entry["auto_delete_at"] = due
+        entry["kept_reason"] = kept
+
+
 async def list_bin(
     db: AsyncSession, *, entity_type: str | None = None, page: int = 1, size: int = 50
 ) -> ArchiveListResponse:
@@ -140,6 +166,7 @@ async def list_bin(
 
     total = len(entries)
     page_entries = entries[(page - 1) * size : page * size]
+    await _annotate_delays(db, page_entries)
 
     ids = {e["archived_by"] for e in page_entries if e["archived_by"]}
     noms = await actor_names(db, ids)
