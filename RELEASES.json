@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-07T20:12:31Z",
+  "generated_at": "2026-12-08T01:22:41Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,34 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Spotlight : les élèves homonymes présents cette année apparaissent en premier, avec leur classe, leur matricule et le nombre total de résultats",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Spotlight : le numéro de téléphone complet d'un parent retrouve sa fiche, pour les comptes autorisés à consulter les parents",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
           {
             "text": "Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements",
             "audience": [

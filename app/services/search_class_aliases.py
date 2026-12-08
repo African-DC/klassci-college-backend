@@ -19,6 +19,12 @@ ALIASES = sorted(
     ((normalize(alias), group) for group in LEVEL_ALIASES for alias in group),
     key=lambda item: -len(item[0]),
 )
+# A bare collège number ("6 A", "6A") names the same grade as "6e A" or "6ème A".
+# Lycée numbers stay word-based: a bare "2" is ambiguous between 2nde and 2e.
+_BARE_COLLEGE_GRADE = re.compile(r"([3-6])\s*(?:eme|e)?\s*([a-z][0-9]?|[0-9]{1,2})")
+_COLLEGE_GROUPS = {
+    digit: next(group for group in LEVEL_ALIASES if group[0] == f"{digit}e") for digit in "3456"
+}
 
 
 def class_prefixes(query: str) -> tuple[str, ...]:
@@ -39,13 +45,20 @@ def class_prefixes(query: str) -> tuple[str, ...]:
             continue
         if section and not re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+){0,2}", section):
             continue
-        if len(section) > 12:
-            continue
-        variants = [query]
-        for spelling in group:
-            if section:
-                variants.extend((f"{spelling} {section}", f"{spelling}{section}"))
-            else:
-                variants.append(spelling)
-        return tuple(dict.fromkeys(variants))
+        return _variants(query, group, section)
+    bare = _BARE_COLLEGE_GRADE.fullmatch(normalized)
+    if bare is not None:
+        return _variants(query, _COLLEGE_GROUPS[bare.group(1)], bare.group(2))
     return (query,)
+
+
+def _variants(query: str, group: tuple[str, ...], section: str) -> tuple[str, ...]:
+    if len(section) > 12:
+        return (query,)
+    variants = [query]
+    for spelling in group:
+        if section:
+            variants.extend((f"{spelling} {section}", f"{spelling}{section}"))
+        else:
+            variants.append(spelling)
+    return tuple(dict.fromkeys(variants))

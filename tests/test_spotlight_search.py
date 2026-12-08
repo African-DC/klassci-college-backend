@@ -22,6 +22,13 @@ from app.services.spotlight_timing import SpotlightTiming
 pytestmark = pytest.mark.usefixtures("spotlight_enabled")
 
 
+@pytest.fixture(autouse=True)
+def no_totals_query():
+    """Routing tests use mocked providers; totals are covered on real SQL elsewhere."""
+    with patch("app.routers.search.count_totals", new_callable=AsyncMock, return_value={}):
+        yield
+
+
 def test_literal_prefix() -> None:
     assert prefix("a%_!") == "a!%!_!!%"
 
@@ -102,7 +109,8 @@ def test_http_returns_only_allowed_category(client: TestClient) -> None:
         response = client.post("/admin/search", json={"q": "6ème"})
         assert response.status_code == 200
         assert response.json() == {
-            "results": [{"type": "class", "id": 1, "label": "6ème A", "subtitle": None}]
+            "results": [{"type": "class", "id": 1, "label": "6ème A", "subtitle": None}],
+            "totals": {},
         }
         students.assert_not_awaited()
         assert response.headers["Cache-Control"] == "private, no-store"
@@ -195,7 +203,7 @@ def test_requested_type_cannot_grant_permission(client: TestClient) -> None:
         permission.return_value = {"admin:students:read"}
         response = client.post("/admin/search", json={"q": "6e A", "types": ["class"]})
         assert response.status_code == 200
-        assert response.json() == {"results": []}
+        assert response.json() == {"results": [], "totals": {}}
         students.assert_not_awaited()
         classes.assert_not_awaited()
         for types in ([], ["payment"], ["class"] * 6):
@@ -257,7 +265,9 @@ async def test_digit_batch_receives_only_authorized_requested_directories() -> N
             current_user=TokenData(1, "local", "test@example.test"),
             db=db,
         )
-        batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"}, include_class=True)
+        batch.assert_awaited_once_with(
+            db, "6e A", {"student", "enrollment"}, include_class=True, parent_phone=False
+        )
         classes.assert_not_awaited()
         assert [row.type for row in result.results] == ["student", "class", "enrollment"]
 
@@ -343,7 +353,9 @@ async def test_digit_batch_excludes_ungranted_class_provider() -> None:
             current_user=TokenData(1, "local", "test@example.test"),
             db=db,
         )
-        batch.assert_awaited_once_with(db, "6e A", {"student", "enrollment"}, include_class=False)
+        batch.assert_awaited_once_with(
+            db, "6e A", {"student", "enrollment"}, include_class=False, parent_phone=False
+        )
         classes.assert_not_awaited()
 
 
@@ -357,7 +369,13 @@ async def test_batch_nested_timing_preserves_results_and_single_read() -> None:
     db.execute.return_value = MagicMock()
     db.execute.return_value.all.return_value = [
         SimpleNamespace(
-            kind="student", id=1, first_name="Test", last_name="Fictif", enrollment_number="T123"
+            kind="student",
+            id=1,
+            first_name="Test",
+            last_name="Fictif",
+            enrollment_number="T123",
+            class_name=None,
+            current_year=0,
         ),
         SimpleNamespace(kind="class", id=2, class_name="T123", class_position=1),
     ]

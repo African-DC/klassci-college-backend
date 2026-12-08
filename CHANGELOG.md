@@ -9,6 +9,10 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Spotlight : les élèves homonymes présents cette année apparaissent en premier, avec leur classe, leur matricule et le nombre total de résultats *(administration)*
+- Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève *(administration)*
+- Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe *(administration)*
+- Spotlight : le numéro de téléphone complet d'un parent retrouve sa fiche, pour les comptes autorisés à consulter les parents *(administration)*
 - Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements *(comptable, direction)* (#584)
 - Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, nom historique du financeur sur l’état individuel des frais PDF, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
 - Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs *(direction, administration)*
