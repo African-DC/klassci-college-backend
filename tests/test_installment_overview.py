@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.repositories.installment_overview_repository import EnrollmentIdentity
+from app.services.installments import cohort as cohort_module
 from app.services.installments import overview as overview_module
 
 
@@ -55,11 +56,11 @@ async def test_overview_standard_negotiated_and_server_filter(monkeypatch):
             ),
         ]
 
-    monkeypatch.setattr(overview_module.repo, "list_identities", identities)
-    monkeypatch.setattr(overview_module.repo, "mandatory_totals", due)
-    monkeypatch.setattr(overview_module.repo, "mandatory_paid", paid)
-    monkeypatch.setattr(overview_module.repo, "negotiated_plans", plans)
-    monkeypatch.setattr(overview_module.installment_repository, "list_year_grid", grid)
+    monkeypatch.setattr(cohort_module.repo, "list_identities", identities)
+    monkeypatch.setattr(cohort_module.repo, "mandatory_totals", due)
+    monkeypatch.setattr(cohort_module.repo, "mandatory_paid", paid)
+    monkeypatch.setattr(cohort_module.repo, "negotiated_plans", plans)
+    monkeypatch.setattr(cohort_module.installment_repository, "list_year_grid", grid)
 
     result = await overview_module.overview(None, academic_year_id=7, page=2, size=1)
     assert result.total == 2
