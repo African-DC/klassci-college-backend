@@ -174,3 +174,34 @@ ne sont démontrés comme cause unique. Comparer 1 processus 20+10 à 2 processu
 recette CI à 20k/20 clients. En-tête X-Spotlight-Worker uniquement dans le
 mode test opt-in pour compter les processus réellement sollicités ; le rapport
 ne conserve que les effectifs anonymisés. Aucun changement de déploiement réel.
+
+## Lot 70 — classes, matricules partiels, homonymes et totaux
+
+Subtitre élève : « classe · matricule », classe de l'année courante seulement
+(scalaire corrélé, au plus une valeur par élève, aucune jointure qui duplique
+un élève inscrit deux fois). Homonymes : à score égal, l'élève inscrit
+cette année passe avant les autres (EXISTS corrélé dans ORDER BY et dans le
+classement Python), puis le nom. Le total par type renvoyé est un COUNT borné
+à 1 000 lignes sur le même prédicat que le fournisseur, en un seul UNION ALL
+(un aller-retour SQL). Une valeur égale à 1 000 signifie « 1 000 ou plus ».
+Pour une recherche floue, le total ne descend jamais sous le nombre renvoyé.
+
+Matricule partiel : à partir de trois chiffres seulement. Le préfixe utilise
+l'index unique de `enrollment_number`. Le suffixe (`LIKE '%fragment'`) ne peut
+pas utiliser un index B-tree : c'est un parcours des élèves non archivés,
+limité par LIMIT. Deux chiffres restent exacts. Score 96, sous le matricule
+exact (110), au-dessus d'un simple préfixe de nom (95).
+
+Classes : « 6 A » et « 6A » se développent comme « 6e A » et « 6ème A », sans
+toucher aux autres niveaux (2nde, 1re, Tle restent explicites). Le même module
+sert la recherche des classes du portail enseignant.
+
+Téléphone parent : correspondance sur les chiffres seulement, à partir de huit
+chiffres, et seulement pour un appelant qui a `admin:parents:read`. Le téléphone
+n'est jamais renvoyé. Le test porte sur une table `parents` non indexée
+(séparateurs retirés en SQL, puis LIKE avec jokers des deux côtés) : un parcours.
+
+Non mesuré : plans EXPLAIN MySQL de ces trois chemins (suffixe matricule,
+téléphone, prédicat de totaux), latence p95 sur données réelles. Ne pas
+déclarer d'objectif atteint sans recette.
+

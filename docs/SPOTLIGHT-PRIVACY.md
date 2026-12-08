@@ -181,3 +181,9 @@ par slugs demandés (même jointure et vérification fraîche, PAT inchangé).
 année courante, 4 max, préfixe littéral, permission timetable:read à chaque
 recherche et aperçu, sans mutation. L'indexation intégrale PDF est hors MVP
 selon epic #587. Mesure réelle et tests restent requis.
+
+Lot 70 : le téléphone d'un parent sert de critère de recherche uniquement pour
+un appelant qui a admin:parents:read, à partir de huit chiffres. Il n'est jamais
+renvoyé dans la réponse, ni dans l'aperçu. Le total par type ne contient qu'un
+nombre. Aucun changement pour les appelants sans ce droit.
+
