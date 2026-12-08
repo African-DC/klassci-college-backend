@@ -12,12 +12,16 @@ from app.main import app
 from app.schemas.collection import CollectionFileResponse
 
 
+def _infra() -> AsyncMock:
+    return AsyncMock()
+
+
 def _client(*permissions: str) -> Iterator[TestClient]:
     app.dependency_overrides[get_current_user] = lambda: TokenData(
         user_id=10, tenant_id="local", email="caisse@example.test"
     )
-    app.dependency_overrides[get_tenant_db] = lambda: AsyncMock()
-    app.dependency_overrides[get_redis] = lambda: AsyncMock()
+    app.dependency_overrides[get_tenant_db] = _infra
+    app.dependency_overrides[get_redis] = _infra
 
     async def _check(_db: object, _user_id: int, slug: str) -> bool:
         return slug in permissions
