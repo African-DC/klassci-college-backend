@@ -38,6 +38,15 @@ logger = logging.getLogger(__name__)
 # long pour interdire « ok » ou « test ».
 MIN_REASON_LENGTH = 10
 
+#: Ce que le journal et le courriel disent quand la mise à la corbeille s'est
+#: faite sans motif. Une mention neutre, lisible par tous les écrans qui
+#: affichent un motif : elle ne ressemble ni à un motif réel ni à une erreur.
+NEUTRAL_REASON = "Non renseigné"
+
+#: Identifiant d'auteur absent : c'est le système qui agit (suppression
+#: automatique). Même convention que le reste du journal, `user_id` nul.
+SYSTEM_ACTOR_ID: int | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class ArchiveOutcome:
@@ -53,7 +62,7 @@ class ArchiveOutcome:
     label: str
     reason: str
     permanent: bool
-    actor_id: int = 0
+    actor_id: int | None = None
     occurred_at: datetime | None = None
     #: Phrases toutes faites — « 3 inscriptions », « 12 frais d'élève ».
     carried_away: tuple[str, ...] = field(default_factory=tuple)
@@ -76,6 +85,16 @@ def _clean_reason(reason: str | None) -> str:
     return cleaned
 
 
+def _motif_facultatif(reason: str | None) -> str:
+    """Pour la mise à la corbeille : un motif absent devient la mention neutre.
+
+    Un motif fourni doit tout de même être suffisant : « ok » reste refusé.
+    """
+    if not (reason or "").strip():
+        return NEUTRAL_REASON
+    return _clean_reason(reason)
+
+
 def ensure_reason(reason: str | None) -> str:
     """Valide le motif avant qu'un geste destructeur ne commence.
 
@@ -83,7 +102,19 @@ def ensure_reason(reason: str | None) -> str:
     que ce soit : découvrir le refus après coup ne coûterait rien grâce à la
     transaction, mais laisserait le code dans un ordre où l'on détruit avant
     de vérifier — un ordre qu'un jour quelqu'un sortira d'une transaction.
+
+    Pour la suppression définitive, un motif absent a son propre message : la
+    personne doit savoir qu'il est obligatoire, pas seulement trop court.
     """
+    if not (reason or "").strip():
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Le motif de la suppression définitive est obligatoire : "
+                f"indiquez-le en {MIN_REASON_LENGTH} caractères au moins. "
+                "Il figurera dans le journal et dans le courriel envoyé à la direction."
+            ),
+        )
     return _clean_reason(reason)
 
 
@@ -100,7 +131,7 @@ async def archive(
     if entity.archived_at is not None:
         raise HTTPException(status_code=409, detail=f"{label} est déjà dans la corbeille.")
 
-    cleaned = _clean_reason(reason)
+    cleaned = _motif_facultatif(reason)
     moment = utcnow_naive()
     entity.archived_at = moment
     entity.archived_by = actor_id
@@ -191,7 +222,7 @@ async def record_permanent_deletion(
     entity_id: int,
     label: str,
     reason: str | None,
-    actor_id: int,
+    actor_id: int | None,
     carried_away: Sequence[Dependent] | None = None,
     access: AccessRevocation = NO_ACCOUNT,
 ) -> ArchiveOutcome:
@@ -349,7 +380,12 @@ async def _load(db: AsyncSession, kind: ArchivableKind, record_id: int) -> Archi
 
 
 async def archive_record(
-    db: AsyncSession, kind: ArchivableKind, record_id: int, *, reason: str | None, actor_id: int
+    db: AsyncSession,
+    kind: ArchivableKind,
+    record_id: int,
+    *,
+    reason: str | None,
+    actor_id: int | None,
 ) -> ArchiveOutcome:
     """Place la fiche dans la corbeille."""
     record = await _load(db, kind, record_id)
@@ -380,7 +416,12 @@ async def restore_record(
 
 
 async def purge_record(
-    db: AsyncSession, kind: ArchivableKind, record_id: int, *, reason: str | None, actor_id: int
+    db: AsyncSession,
+    kind: ArchivableKind,
+    record_id: int,
+    *,
+    reason: str | None,
+    actor_id: int | None,
 ) -> None:
     """Supprime définitivement une fiche déjà placée dans la corbeille.
 
