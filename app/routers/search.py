@@ -1,5 +1,6 @@
 """Administrative search: each provider requires its own existing read permission."""
 
+from collections import Counter
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Response
@@ -37,6 +38,7 @@ from app.repositories.search_repository import (
     search_students,
     search_teachers,
 )
+from app.repositories.search_totals import count_totals
 from app.schemas.search import (
     PreviewRequest,
     SearchKind,
@@ -108,6 +110,8 @@ async def search(
     if len(query) < 2 or not any(char.isalnum() for char in query):
         timing.finish()
         return SearchResponse(results=[])
+    # Phone digits match parents only for a caller who may read parents.
+    parent_phone = PREVIEW_PERMISSIONS["parent"] in granted
 
     # AsyncSession is not safe to share between concurrently running tasks.
     requested = set(data.types) if data.types is not None else set(PREVIEW_PERMISSIONS)
@@ -120,23 +124,33 @@ async def search(
     if len(directories) > 1 and any(char.isdigit() for char in query):
         if timing.enabled:
             grouped = await search_strict_directories(
-                db, query, directories, include_class="class" in authorized, record=timing.record
+                db,
+                query,
+                directories,
+                include_class="class" in authorized,
+                parent_phone=parent_phone,
+                record=timing.record,
             )
         else:
             grouped = await search_strict_directories(
-                db, query, directories, include_class="class" in authorized
+                db,
+                query,
+                directories,
+                include_class="class" in authorized,
+                parent_phone=parent_phone,
             )
         timing.mark("directories")
-        timing.finish()
-        return SearchResponse(
-            results=(
-                grouped.get("student", [])
-                + grouped.get("class", [])
-                + grouped.get("teacher", [])
-                + grouped.get("parent", [])
-                + grouped.get("enrollment", [])
-            )
+        combined = (
+            grouped.get("student", [])
+            + grouped.get("class", [])
+            + grouped.get("teacher", [])
+            + grouped.get("parent", [])
+            + grouped.get("enrollment", [])
         )
+        response_model = await _with_totals(db, query, combined, parent_phone=parent_phone)
+        timing.mark("totals")
+        timing.finish()
+        return response_model
     results: list[SearchResult] = []
     if "student" in requested and PREVIEW_PERMISSIONS["student"] in granted:
         results.extend(await search_students(db, query))
@@ -148,13 +162,24 @@ async def search(
         results.extend(await search_teachers(db, query))
         timing.mark("teachers")
     if "parent" in requested and PREVIEW_PERMISSIONS["parent"] in granted:
-        results.extend(await search_parents(db, query))
+        results.extend(await search_parents(db, query, phone_match=parent_phone))
         timing.mark("parents")
     if "enrollment" in requested and PREVIEW_PERMISSIONS["enrollment"] in granted:
         results.extend(await search_enrollments(db, query))
         timing.mark("enrollments")
+    response_model = await _with_totals(db, query, results, parent_phone=parent_phone)
+    timing.mark("totals")
     timing.finish()
-    return SearchResponse(results=results)
+    return response_model
+
+
+async def _with_totals(
+    db: AsyncSession, query: str, results: list[SearchResult], *, parent_phone: bool
+) -> SearchResponse:
+    """Attach matching-row totals for each kind that returned results."""
+    returned = dict(Counter(item.type for item in results))
+    totals = await count_totals(db, query, returned, parent_phone=parent_phone) if returned else {}
+    return SearchResponse(results=results, totals=totals)
 
 
 PREVIEW_PERMISSIONS: dict[SearchKind, str] = {

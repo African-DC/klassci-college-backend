@@ -211,3 +211,38 @@ async def test_strict_batch_matches_individual_providers_and_excludes_other_kind
                 await search_strict_directories(db, "Kouassi", kinds)
     finally:
         await engine.dispose()
+
+
+def test_current_year_student_comes_first_among_namesakes() -> None:
+    rows = [
+        SimpleNamespace(
+            id=1,
+            first_name="Aminata",
+            last_name="Koné",
+            enrollment_number="2025-00101",
+            current_year=0,
+        ),
+        SimpleNamespace(
+            id=2,
+            first_name="Aminata",
+            last_name="Koné",
+            enrollment_number="2026-00102",
+            current_year=1,
+        ),
+    ]
+    ranked = rank_matches("Aminata Koné", rows, matricule=True, strict=True)
+    assert [row.id for row in ranked] == [2, 1]
+
+
+def test_partial_matricule_ranks_below_exact_matricule_and_above_no_match() -> None:
+    rows = [
+        SimpleNamespace(id=1, first_name="A", last_name="B", enrollment_number="00412"),
+        SimpleNamespace(id=2, first_name="C", last_name="D", enrollment_number="2026-00412"),
+        SimpleNamespace(id=3, first_name="E", last_name="F", enrollment_number="2026-00999"),
+    ]
+    ranked = rank_matches("00412", rows, matricule=True, strict=True)
+    assert [row.id for row in ranked] == [1, 2, 3]
+    two_digits = [
+        SimpleNamespace(id=4, first_name="G", last_name="H", enrollment_number="2026-00412"),
+    ]
+    assert [row.id for row in rank_matches("41", two_digits, matricule=True, strict=True)] == [4]

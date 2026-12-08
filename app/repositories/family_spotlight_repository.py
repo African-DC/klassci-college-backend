@@ -19,12 +19,12 @@ from app.repositories.family_receipt_repository import (
     search_family_receipts,
     student_receipt_statement,
 )
-from app.repositories.search_repository import prefix, student_exact_name_order, student_predicates
 from app.schemas.family_spotlight import (
     FamilySearchResponse,
     FamilySearchResult,
     FamilySuggestionsResponse,
 )
+from app.services.search_predicates import prefix, student_exact_name_order, student_predicates
 
 LIMIT = 4
 

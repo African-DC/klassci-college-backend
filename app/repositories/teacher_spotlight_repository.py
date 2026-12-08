@@ -12,13 +12,13 @@ from app.models.enrollment import Enrollment, EnrollmentStatus
 from app.models.grade import Evaluation, Grade, GradeStatus
 from app.models.timetable import ScheduleEvent, Timetable, TimetableSlot
 from app.models.user import Student, TeacherProfile
-from app.repositories.search_repository import prefix, student_exact_name_order, student_predicates
 from app.schemas.teacher_spotlight import (
     TeacherSearchResponse,
     TeacherSearchResult,
     TeacherSuggestionsResponse,
 )
 from app.services.search_class_aliases import class_prefixes
+from app.services.search_predicates import prefix, student_exact_name_order, student_predicates
 
 LIMIT = 4
 
