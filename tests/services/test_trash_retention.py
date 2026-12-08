@@ -29,6 +29,7 @@ from sqlalchemy import (
     Time,
     insert,
     select,
+    update,
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -311,6 +312,16 @@ async def test_suppression_refusee_si_un_acte_de_vie_scolaire_existe(
 
 async def _trace(db: AsyncSession, sid: int, kind: str) -> None:
     """Une vraie ligne de la sorte demandée, rattachée à l'élève `sid`."""
+    if kind == "versements (inscription purgée)":
+        # L'inscription n'existe plus : seul le matricule relie encore l'argent à l'élève.
+        await db.execute(
+            update(Student)
+            .where(Student.id == sid)
+            .values(enrollment_number="MAT-ORPHELIN")
+            .execution_options(synchronize_session=False)
+        )
+        await _ligne(db, Payment, enrollment_id=None, student_matricule_snapshot="MAT-ORPHELIN")
+        return
     if kind in ("versements", "frais d'élève", "documents déposés (inscription)"):
         eid = await _ligne(db, Enrollment, student_id=sid, class_id=1, academic_year_id=1)
         if kind == "versements":
@@ -341,6 +352,7 @@ async def _trace(db: AsyncSession, sid: int, kind: str) -> None:
 
 TRACES = [
     "versements",
+    "versements (inscription purgée)",
     "frais d'élève",
     "documents déposés (inscription)",
     "inscription",

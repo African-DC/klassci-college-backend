@@ -171,7 +171,7 @@ async def ensure_matricule_free(
         raise HTTPException(
             status_code=409,
             detail=(
-                f"Le matricule {valeur} appartient à {nom}, placé dans la corbeille. "
+                f"Le matricule {valeur} appartient à un élève placé dans la corbeille. "
                 "Restaurez cette fiche depuis la corbeille au lieu de la recréer."
             ),
         )

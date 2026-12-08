@@ -67,8 +67,12 @@ def _traces() -> list[tuple[str, ColumnElement[bool]]]:
     return [
         (
             "versements",
-            exists().where(
-                Payment.enrollment_id == Enrollment.id, Enrollment.student_id == Student.id
+            or_(
+                exists().where(
+                    Payment.enrollment_id == Enrollment.id, Enrollment.student_id == Student.id
+                ),
+                # L'inscription purgée, le versement ne garde que le matricule.
+                exists().where(Payment.student_matricule_snapshot == Student.enrollment_number),
             ),
         ),
         (
@@ -150,11 +154,14 @@ async def trace_labels(db: AsyncSession, student_ids: list[int]) -> dict[int, tu
     return result
 
 
-async def current_policy(db: AsyncSession) -> tuple[int | None, datetime | None]:
+async def current_policy(
+    db: AsyncSession, *, lock: bool = False
+) -> tuple[int | None, datetime | None]:
     """Le délai de l'école et son point de départ. `(None, None)` = jamais."""
-    school = (
-        await db.execute(select(SchoolSettings).order_by(SchoolSettings.id).limit(1))
-    ).scalar_one_or_none()
+    stmt = select(SchoolSettings).order_by(SchoolSettings.id).limit(1)
+    if lock:
+        stmt = stmt.with_for_update(read=True).execution_options(populate_existing=True)
+    school = (await db.execute(stmt)).scalar_one_or_none()
     if school is None:
         return None, None
     return school.trash_retention_days, school.trash_retention_since
@@ -264,12 +271,14 @@ async def _warn(
     return len(pending)
 
 
-async def _purge_one(
-    db: AsyncSession, student_id: int, *, now: datetime, days: int, since: datetime
-) -> bool:
+async def _purge_one(db: AsyncSession, student_id: int, *, now: datetime) -> bool:
     """Supprime un élève après l'avoir revérifié sous verrou. Retourne `False` s'il ne faut plus le toucher."""
     from app.services import admin_service, archive_service
 
+    # Relu à chaque élève : la direction peut allonger le délai pendant le passage.
+    days, since = await current_policy(db, lock=True)
+    if days is None or since is None:
+        return False
     recheck = (
         await db.execute(
             _candidate_stmt(cutoff=now + timedelta(days=WARNING_DAYS - days))
@@ -320,7 +329,7 @@ async def sweep_tenant(
     purged = failed = skipped = 0
     for row in a_supprimer[:max_purges]:
         try:
-            done = await _purge_one(db, row.id, now=now, days=days, since=since)  # type: ignore[attr-defined]
+            done = await _purge_one(db, row.id, now=now)  # type: ignore[attr-defined]
         except Exception:
             await db.rollback()
             logger.exception("Suppression automatique échouée pour l'élève %s", row.id)  # type: ignore[attr-defined]
