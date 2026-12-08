@@ -35,6 +35,7 @@ from app.models.cash_session import CashSession, CashSessionStatus  # noqa: F401
 
 # Enseignant retenu par classe et par matière
 from app.models.class_subject_teacher import ClassSubjectTeacher  # noqa: F401
+from app.models.collection import CollectionEvent  # noqa: F401
 
 # Données propres au rapport de fin de trimestre de la DEEP
 from app.models.deep_report import (  # noqa: F401

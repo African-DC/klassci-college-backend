@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import BusinessValidationError
 from app.models.attachment import StudentDocument
 from app.models.attendance import AttendanceRecord
+from app.models.collection import CollectionEvent
 from app.models.enrollment import Document, Enrollment, StudentOption
 from app.models.fee import EnrollmentFee, Payment, PaymentAllocation
 from app.models.grade import Bulletin, CouncilStudentDecision, Grade, SubjectAverage
@@ -175,6 +176,7 @@ async def purge_student_keeping_payments(
         (AttendanceRecord, "présence relevée", "présences relevées"),
         (StudentDocument, "document déposé", "documents déposés"),
         (ParentStudent, "lien avec un parent", "liens avec des parents"),
+        (CollectionEvent, "suivi de recouvrement", "suivis de recouvrement"),
     ):
         count = await _count(db, model, model.student_id == student.id)
         if count:

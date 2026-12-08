@@ -106,6 +106,8 @@ ALL_PERMISSIONS: list[dict[str, str]] = [
     # cloisonnement se fait ici : `payments:read` seul ne donne accès qu'à sa
     # caisse, `payments:read:all` ouvre le journal de tout l'etablissement.
     {"slug": "payments:read:all", "name": "View every cashier's payments"},
+    # Dossier de recouvrement : téléphones des responsables, échanges, promesses.
+    {"slug": "collections:manage", "name": "Follow up unpaid fees with families"},
     {"slug": "payments:cancel:any", "name": "Cancel any payment, including a closed day"},
     {"slug": "cash-session:manage", "name": "Open and close one's own cash day"},
     {"slug": "cash-session:read:all", "name": "View every cash day (daily reconciliation)"},
@@ -355,6 +357,7 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
             *_CAISSE_SUPERVISION,
             "audit:read:financial",
             "discounts:read",
+            "collections:manage",
             "payments:cancel:any",
             "enrollments:read",
             "admin:students:read",

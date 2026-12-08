@@ -1,5 +1,6 @@
 """Résolution de l'échéancier d'une inscription et de son état de retard."""
 
+from collections.abc import Sequence
 from datetime import date as date_type
 from decimal import Decimal
 
@@ -8,11 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
 from app.models.enrollment import Enrollment
-from app.models.installment import FeeInstallment, FeeInstallmentKind
+from app.models.installment import EnrollmentInstallment, FeeInstallment, FeeInstallmentKind
 from app.repositories import installment_repository as repo
 from app.schemas.installment import EnrollmentScheduleResponse, ScheduleLine
 from app.services import fees_paid
-from app.services.installments._math import GridLine, compute_arrears, resolve_grid_amounts
+from app.services.installments._math import (
+    GridLine,
+    cap_to_due,
+    compute_arrears,
+    resolve_grid_amounts,
+)
 
 # Trois provenances possibles pour un échéancier, dans cet ordre de priorité.
 SOURCE_NEGOTIATED = "negotiated"
@@ -32,6 +38,27 @@ def _to_grid_line(row: FeeInstallment) -> GridLine:
     return GridLine(is_fixed=is_fixed, value=Decimal(str(raw)) if raw is not None else Decimal("0"))
 
 
+def apply_plan(
+    due: Decimal,
+    negotiated: Sequence[EnrollmentInstallment],
+    grid: Sequence[FeeInstallment],
+) -> tuple[str, list[tuple[EnrollmentInstallment | FeeInstallment, Decimal]]]:
+    """Échéances applicables et leur montant, avec leur provenance.
+
+    L'accord passé avec la famille prime sur la grille de l'établissement :
+    une famille qui respecte son propre échéancier ne doit pas apparaître en
+    retard au motif qu'elle ne suit pas le calendrier standard. Sans accord ni
+    grille, on n'invente pas d'échéance, donc personne n'est en retard.
+    """
+    if negotiated:
+        capped = cap_to_due(due, [(i.due_date, Decimal(str(i.amount))) for i in negotiated])
+        return SOURCE_NEGOTIATED, list(zip(negotiated, capped, strict=True))
+    if grid:
+        amounts = resolve_grid_amounts(due, [_to_grid_line(g) for g in grid])
+        return SOURCE_STANDARD, list(zip(grid, amounts, strict=True))
+    return SOURCE_NONE, []
+
+
 async def _academic_year_id(db: AsyncSession, enrollment_id: int) -> int:
     stmt = select(Enrollment.academic_year_id).where(Enrollment.id == enrollment_id)
     year_id = (await db.execute(stmt)).scalar_one_or_none()
@@ -43,12 +70,7 @@ async def _academic_year_id(db: AsyncSession, enrollment_id: int) -> int:
 async def resolve_schedule(
     db: AsyncSession, enrollment_id: int, *, today: date_type | None = None
 ) -> EnrollmentScheduleResponse:
-    """Échéancier applicable et retard à date.
-
-    L'accord passé avec la famille prime sur la grille de l'établissement :
-    une famille qui respecte son propre échéancier ne doit pas apparaître en
-    retard au motif qu'elle ne suit pas le calendrier standard.
-    """
+    """Échéancier applicable et retard à date."""
     today = today or date_type.today()
     year_id = await _academic_year_id(db, enrollment_id)
 
@@ -56,24 +78,9 @@ async def resolve_schedule(
     paid = await fees_paid.paid_on_mandatory(db, enrollment_id)
 
     negotiated = await repo.list_enrollment_plan(db, enrollment_id)
-    if negotiated:
-        source = SOURCE_NEGOTIATED
-        rows = [(i.name, i.position, Decimal(str(i.amount)), i.due_date) for i in negotiated]
-    else:
-        grid = await repo.list_year_grid(db, year_id)
-        if grid:
-            source = SOURCE_STANDARD
-            amounts = resolve_grid_amounts(total_mandatory, [_to_grid_line(g) for g in grid])
-            rows = [
-                (g.name, g.position, amount, g.due_date)
-                for g, amount in zip(grid, amounts, strict=True)
-            ]
-        else:
-            # Aucune tranche configurée : on n'invente pas d'échéance, et donc
-            # personne n'est en retard. Accuser une famille sur la base d'un
-            # calendrier que l'école n'a pas défini serait faux.
-            source = SOURCE_NONE
-            rows = []
+    grid = [] if negotiated else await repo.list_year_grid(db, year_id)
+    source, plan = apply_plan(total_mandatory, negotiated, grid)
+    rows = [(line.name, line.position, amount, line.due_date) for line, amount in plan]
 
     arrears = compute_arrears([(due, amount) for _n, _p, amount, due in rows], paid, today)
 
