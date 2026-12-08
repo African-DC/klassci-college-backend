@@ -8,9 +8,12 @@ balayage s'exécute réellement (sous-requêtes `NOT EXISTS`, verrou
 
 import os
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
-from sqlalchemy import text
+from alembic.script import ScriptDirectory
+from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.services import trash_retention_service
@@ -49,23 +52,33 @@ async def test_le_delai_par_defaut_est_de_90_jours_et_se_remet_a_zero() -> None:
         await engine.dispose()
 
 
+def _rejouer_0099(connexion: Connection) -> set[str]:
+    """Rejoue la migration sur une école qui a déjà un comptable, deux fois de suite."""
+    module = ScriptDirectory("alembic").get_revision("0099_accountant_funding").module
+    connexion.execute(text("INSERT IGNORE INTO roles (name) VALUES ('accountant')"))
+    with patch.object(module, "op", SimpleNamespace(get_bind=lambda: connexion)):
+        module.upgrade()
+        module.upgrade()
+    lignes = connexion.execute(
+        text(
+            "SELECT p.slug FROM roles r "
+            "JOIN role_permissions rp ON rp.role_id = r.id "
+            "JOIN permissions p ON p.id = rp.permission_id "
+            "WHERE r.name = 'accountant'"
+        )
+    )
+    return {ligne[0] for ligne in lignes}
+
+
 async def test_le_comptable_a_le_versement_de_financeur_apres_migration() -> None:
     engine = create_async_engine(URL)
     try:
         async with engine.connect() as connection:
-            droits = {
-                row[0]
-                for row in (
-                    await connection.execute(
-                        text(
-                            "SELECT p.slug FROM roles r "
-                            "JOIN role_permissions rp ON rp.role_id = r.id "
-                            "JOIN permissions p ON p.id = rp.permission_id "
-                            "WHERE r.name = 'accountant'"
-                        )
-                    )
-                ).all()
-            }
+            transaction = await connection.begin()
+            try:
+                droits = await connection.run_sync(_rejouer_0099)
+            finally:
+                await transaction.rollback()
             assert "payments:method:institutional_funding" in droits
             assert "funding:validate:self" not in droits
             assert "funding:validate" not in droits

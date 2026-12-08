@@ -39,6 +39,8 @@ class _PurgeDb:
     async def execute(self, statement: object, *_a: object, **_k: object) -> _ScalarResult:
         rendu = str(statement).lower()
         self.ordres.append(rendu)
+        if "count" in rendu and ("parent_summons" in rendu or "retake_authorizations" in rendu):
+            return _ScalarResult([], scalar=0)
         if "count" in rendu:
             return _ScalarResult([], scalar=3)
         if rendu.startswith("select") and "from enrollments" in rendu:
