@@ -107,6 +107,7 @@ ALL_PERMISSIONS: list[dict[str, str]] = [
     # caisse, `payments:read:all` ouvre le journal de tout l'etablissement.
     {"slug": "payments:read:all", "name": "View every cashier's payments"},
     # Dossier de recouvrement : téléphones des responsables, échanges, promesses.
+    {"slug": "collections:remind", "name": "Send unpaid fee reminders to families"},
     {"slug": "collections:manage", "name": "Follow up unpaid fees with families"},
     {"slug": "payments:cancel:any", "name": "Cancel any payment, including a closed day"},
     {"slug": "cash-session:manage", "name": "Open and close one's own cash day"},
@@ -358,6 +359,7 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
             "audit:read:financial",
             "discounts:read",
             "collections:manage",
+            "collections:remind",
             "payments:cancel:any",
             "enrollments:read",
             "admin:students:read",

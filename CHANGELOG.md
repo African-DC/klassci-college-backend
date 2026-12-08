@@ -9,6 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Relances d'impayés par e-mail, et WhatsApp avec un modèle approuvé : une famille qui a payé, promis ou contesté entre-temps ne reçoit rien *(comptable, direction, parent)* (#613)
 - Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations *(comptable, direction)* (#608)
 - Balance âgée : ce que chaque famille doit, rangé par ancienneté de retard, avec totaux par classe et exports Excel ou PDF *(comptable, direction)* (#606)
 - Corbeille : suppression définitive automatique, après un délai choisi par l'établissement (30, 90, 180 ou 365 jours, ou jamais), des seuls élèves sans aucun versement, note, bulletin, présence ni document ; la direction est prévenue par courriel sept jours avant *(direction, administration)*

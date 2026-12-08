@@ -22,7 +22,7 @@ from app.schemas.collection import (
     YearDebt,
 )
 from app.services.fees_paid import remaining_by_enrollment
-from app.services.receivables.follow_up import promise_state
+from app.services.receivables.follow_up import FollowUp, follow_up, promise_state
 
 _ZERO = Decimal("0")
 
@@ -37,6 +37,15 @@ async def _student(db: AsyncSession, student_id: int) -> Student:
 
 async def _total_remaining(db: AsyncSession, student_id: int) -> Decimal:
     return sum((await remaining_by_enrollment(db, student_id=student_id)).values(), _ZERO)
+
+
+async def current_follow_up(db: AsyncSession, student_id: int) -> FollowUp:
+    """Où en est cette famille, relu maintenant."""
+    events = (await repo.events_by_student(db, [student_id])).get(student_id, [])
+    if not events:
+        return follow_up([], [], date_type.today())
+    receipts = await repo.receipts_by_student(db, [student_id], since=events[0].created_at)
+    return follow_up(events, receipts.get(student_id, []), date_type.today())
 
 
 async def _state_of(db: AsyncSession, promise: CollectionEvent) -> PromiseState:

@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T02:04:26Z",
+  "generated_at": "2026-12-08T03:06:37Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,15 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Relances d'impayés par e-mail, et WhatsApp avec un modèle approuvé : une famille qui a payé, promis ou contesté entre-temps ne reçoit rien",
+            "audience": [
+              "comptable",
+              "direction",
+              "parent"
+            ],
+            "pull_request": 613
+          },
           {
             "text": "Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations",
             "audience": [

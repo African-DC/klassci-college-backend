@@ -18,6 +18,8 @@ FINANCIAL_ENTITIES = frozenset(
         "fee_installment_grid",
         "enrollment_installment_plan",
         "collection_event",
+        "fee_reminder",
+        "reminder_policy",
         "optional_fee_option",
         "student_option",
     }
