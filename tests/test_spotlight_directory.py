@@ -94,7 +94,7 @@ async def test_student_subtitle_is_current_class_then_matricule() -> None:
             assert rows[4] == "6e B · 2026-00414"
             # Student 2 has no enrollment this year: the in-force rule falls back to
             # last year's valid enrollment, and the subtitle shows that class.
-            assert rows[2] == "5ème A · 2025-00101"
+            assert rows[2] == "5ème A · 2025-2026 · 2025-00101"
     finally:
         await engine.dispose()
 
@@ -229,8 +229,11 @@ async def test_totals_are_only_for_returned_kinds_and_never_below_them() -> None
             await conn.run_sync(Base.metadata.create_all)
         async with async_sessionmaker(engine, expire_on_commit=False)() as db:
             await _seed(db)
+            # A list of two is complete: its total is what was returned, no count runs.
             totals = await count_totals(db, "Aminata Koné", {"student": 2}, parent_phone=False)
-            assert totals == {"student": 6}
+            assert totals == {"student": 2}
+            full = await count_totals(db, "Aminata Koné", {"student": 4}, parent_phone=False)
+            assert full == {"student": 6}
             assert await count_totals(db, "Aminata Koné", {}, parent_phone=False) == {}
             # A kind with approximate hits only reports at least what was returned.
             fuzzy = await count_totals(db, "Zzzzz", {"student": 3}, parent_phone=False)
@@ -289,7 +292,7 @@ async def test_rejected_and_cancelled_enrollments_never_drive_subtitle_or_boost(
             assert subtitles[11] == "6ème A · 2026-00501"
             assert subtitles[10] == "2026-00500"
             assert subtitles[12] == "2026-00502"
-            assert subtitles[13] == "5ème A · 2026-00503"
+            assert subtitles[13] == "5ème A · 2025-2026 · 2026-00503"
     finally:
         await engine.dispose()
 
@@ -353,7 +356,7 @@ async def test_two_current_year_rows_for_one_student_give_one_result() -> None:
         await engine.dispose()
 
 
-async def test_total_is_capped_at_one_thousand_on_real_rows() -> None:
+async def test_total_is_capped_at_fifty_on_real_rows() -> None:
     engine = _engine()
     try:
         async with engine.begin() as conn:
@@ -367,12 +370,12 @@ async def test_total_is_capped_at_one_thousand_on_real_rows() -> None:
                         last_name="Zadi",
                         enrollment_number=f"2026-{index:05d}",
                     )
-                    for index in range(1, 1002)
+                    for index in range(1, 61)
                 ]
             )
             await db.commit()
             capped = await count_totals(db, "Fanny Zadi", {"student": 4}, parent_phone=False)
-            assert capped == {"student": 1000}
+            assert capped == {"student": 50}
             results = await search_students(db, "Fanny Zadi")
             assert len(results) == 4
             assert capped["student"] >= len(results)

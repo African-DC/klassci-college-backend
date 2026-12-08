@@ -375,6 +375,7 @@ async def test_batch_nested_timing_preserves_results_and_single_read() -> None:
             last_name="Fictif",
             enrollment_number="T123",
             class_name=None,
+            year_name=None,
             current_year=0,
         ),
         SimpleNamespace(kind="class", id=2, class_name="T123", class_position=1),

@@ -14,10 +14,12 @@ from app.repositories.enrollment_in_force import in_force_order
 from app.services.search_class_aliases import class_prefixes
 from app.services.search_ranking import candidate_anchors, is_partial_matricule
 
-# A phone is matched on digits only from this many digits: fewer digits would
-# match far too many parents for a name-oriented search.
+# A phone typed alone is matched on its digits only from this many digits: fewer
+# digits would match far too many parents for a name-oriented search.
 MIN_PHONE_DIGITS = 8
 _PHONE_SEPARATORS = (" ", "-", ".", "/", "(", ")", "+")
+_PHONE_CHARS = frozenset("0123456789" + "".join(_PHONE_SEPARATORS))
+_COUNTRY_CODES = ("00225", "225")
 
 
 def prefix(value: str) -> str:
@@ -55,22 +57,31 @@ def student_predicates(query: str):
 
 
 def student_matricule_predicates(query: str):
-    """Admin student and enrollment matching, with partial matricules.
+    """Admin student and enrollment matching, with partial matricules by prefix.
 
     Three or more digits also match the matricule prefix, which uses the unique
-    enrollment_number index, and its suffix. A B-tree cannot serve a suffix, so
-    that half is an unbounded scan of the non-archived rows: LIMIT caps the rows
-    returned, not the rows read. Two digits or fewer stay exact (see
-    docs/SPOTLIGHT-BENCHMARK.md).
+    enrollment_number index. The matricule suffix is never ORed in here: a B-tree
+    cannot serve `%digits`, so it is a separate, bounded fallback (see
+    `matricule_suffix_predicate`). Two digits or fewer stay exact.
     """
     if not is_partial_matricule(query):
         return student_predicates(query)
-    digits = query.strip()
     return or_(
         student_predicates(query),
-        Student.enrollment_number.like(prefix(digits), escape="!"),
-        Student.enrollment_number.like(f"%{digits}"),
+        Student.enrollment_number.like(prefix(query.strip()), escape="!"),
     )
+
+
+def matricule_suffix_predicate(query: str):
+    """`%digits` for a query of 3+ digits alone; never true for anything else.
+
+    Leading-wildcard LIKE reads every non-archived student row, and LIMIT caps the
+    rows returned, not the rows read. Callers run it only after the prefix search
+    found nothing, as a separate statement.
+    """
+    if not is_partial_matricule(query):
+        return false()
+    return Student.enrollment_number.like(f"%{query.strip()}")
 
 
 def student_exact_name_order(query: str):
@@ -117,6 +128,11 @@ def current_class_name():
     return _in_force_enrollment(Class.name).scalar_subquery()
 
 
+def current_year_name():
+    """Academic year name of the in-force enrollment, shown when it is not the current one."""
+    return _in_force_enrollment(AcademicYear.name).scalar_subquery()
+
+
 def current_year_flag():
     """1 when the in-force enrollment belongs to the current academic year, else 0."""
     return case(
@@ -133,24 +149,44 @@ def anchor_predicates(first, last, query: str, *, compact_keys: bool):
     )
 
 
-def parent_phone_predicate(query: str):
-    """Digits of the query contained in the digits of a stored phone, or None.
+def phone_digits(query: str) -> str | None:
+    """Digits to look for in a stored phone, or None when the query is not a phone.
 
-    Stored phones are free text (spaces, dashes, the leading +), so the separators
-    are removed in SQL first. The scan is over parents only, not indexed; it runs
-    only when the caller may read parents and the query holds 8+ digits.
+    A phone is a query made only of digits and separators, with at least
+    MIN_PHONE_DIGITS digits. The country code is dropped when what remains is still
+    a full number, so `+225 07 00 00 00 00`, `225 07 00 00 00 00`, `00225 0700000000`
+    and the local `0700000000` all look for the same ten digits.
     """
+    if not query or any(char not in _PHONE_CHARS for char in query):
+        return None
     digits = "".join(char for char in query if char.isdigit())
     if len(digits) < MIN_PHONE_DIGITS:
         return None
+    for code in _COUNTRY_CODES:
+        remainder = digits[len(code) :]
+        if digits.startswith(code) and len(remainder) >= MIN_PHONE_DIGITS:
+            return remainder
+    return digits
+
+
+def parent_phone_predicate(query: str):
+    """Digits of the query contained in the digits of a stored phone, or false().
+
+    Stored phones are free text (spaces, dashes, the leading +), so the separators
+    are removed in SQL first. The scan is over parents and is not indexed: it runs
+    only as its own statement, for a caller who may read parents.
+    """
+    digits = phone_digits(query)
+    if digits is None:
+        return false()
     stored = Parent.phone
     for separator in _PHONE_SEPARATORS:
         stored = func.replace(stored, separator, "")
     return stored.like(f"%{digits}%")
 
 
-def person_condition(model, query: str, *, fuzzy: bool = False, phone_match: bool = False):
-    """Teacher or parent name prefixes; phone digits only for an authorized parent search."""
+def person_condition(model, query: str, *, fuzzy: bool = False):
+    """Teacher or parent name prefixes, in either order. Phones are never part of it."""
     if fuzzy:
         return anchor_predicates(model.first_name, model.last_name, query, compact_keys=False)
     words = query.split()
@@ -172,10 +208,6 @@ def person_condition(model, query: str, *, fuzzy: bool = False, phone_match: boo
                 ),
             ]
         )
-    if phone_match and model is Parent:
-        phone = parent_phone_predicate(query)
-        if phone is not None:
-            predicates.append(phone)
     return or_(*predicates)
 
 
