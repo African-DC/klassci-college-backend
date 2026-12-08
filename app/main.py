@@ -56,6 +56,7 @@ from app.routers.profile import router as profile_router
 from app.routers.promotions import router as promotions_router
 from app.routers.public_upload_handoff import router as public_upload_handoff_router
 from app.routers.public_verify import router as public_verify_router
+from app.routers.receivables import router as receivables_router
 from app.routers.reports import router as reports_router
 from app.routers.retakes import missed_evaluations_router
 from app.routers.retakes import router as retakes_router
@@ -149,6 +150,7 @@ app.include_router(class_information_sheet_router)
 app.include_router(enrollment_payments_router)
 app.include_router(cash_sessions_router)
 app.include_router(installments_router)
+app.include_router(receivables_router)
 app.include_router(class_documents_router)
 app.include_router(class_subject_teachers_router)
 app.include_router(fees_router)
