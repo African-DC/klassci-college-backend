@@ -19,12 +19,15 @@ from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import BusinessValidationError
 from app.models.attachment import StudentDocument
 from app.models.attendance import AttendanceRecord
 from app.models.enrollment import Document, Enrollment, StudentOption
 from app.models.fee import EnrollmentFee, Payment, PaymentAllocation
 from app.models.grade import Bulletin, CouncilStudentDecision, Grade, SubjectAverage
 from app.models.installment import EnrollmentInstallment
+from app.models.school_life import ParentSummons, RetakeAuthorization
+from app.models.trash_purge import TrashPurgeWarning
 from app.models.user import ParentStudent, Student
 from app.services.deletion import Dependent
 
@@ -77,6 +80,32 @@ async def _count(db: AsyncSession, model: type, condition: ColumnElement[bool]) 
     return int((await db.execute(stmt)).scalar() or 0)
 
 
+async def ensure_no_school_life_records(db: AsyncSession, student_id: int) -> None:
+    """Refuse AVANT toute écriture la suppression d'un élève porteur d'actes de vie scolaire.
+
+    Convocations de parents et autorisations de rattrapage sont des pièces
+    signées, rattachées en RESTRICT : la base refuserait la suppression au
+    milieu du travail, après que les autres lignes ont déjà disparu. On le dit
+    donc d'abord, en français, et on ne touche à rien.
+    """
+    convocations = await _count(db, ParentSummons, ParentSummons.student_id == student_id)
+    rattrapages = await _count(
+        db, RetakeAuthorization, RetakeAuthorization.student_id == student_id
+    )
+    if not (convocations or rattrapages):
+        return
+    morceaux: list[str] = []
+    if convocations:
+        morceaux.append(f"{convocations} convocation{'s' if convocations > 1 else ''} de parent")
+    if rattrapages:
+        morceaux.append(f"{rattrapages} autorisation{'s' if rattrapages > 1 else ''} de rattrapage")
+    raise BusinessValidationError(
+        "Impossible de supprimer définitivement cet élève : "
+        f"il porte encore {' et '.join(morceaux)}. "
+        "Ces actes de vie scolaire doivent être conservés : la fiche reste dans la corbeille."
+    )
+
+
 async def purge_student_keeping_payments(
     db: AsyncSession, student: Student
 ) -> tuple[Dependent, ...]:
@@ -86,6 +115,8 @@ async def purge_student_keeping_payments(
     pour le courriel envoyé à la direction : « supprimé » sans dire quoi ne
     vaut guère mieux que pas de trace.
     """
+    # En tête : refuser avant de figer quoi que ce soit ou de supprimer une ligne.
+    await ensure_no_school_life_records(db, student.id)
     enrollment_ids = await _enrollment_ids(db, student.id)
 
     # 1. Figer l'identité AVANT toute destruction. Une fois la fiche partie,
@@ -158,6 +189,9 @@ async def purge_student_keeping_payments(
     # d'abord recharger `Student.enrollments`, `.grades`, `.parents` pour
     # détacher des enfants qu'on vient précisément d'effacer, et ce
     # rechargement échoue hors contexte async.
+    # L'avertissement de suppression automatique n'a plus d'objet une fois la
+    # fiche partie. Sa suppression est explicite, sans compter sur la cascade.
+    await db.execute(sa_delete(TrashPurgeWarning).where(TrashPurgeWarning.student_id == student.id))
     await db.execute(sa_delete(Student).where(Student.id == student.id))
     await db.flush()
     db.expunge(student)
