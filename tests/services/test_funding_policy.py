@@ -35,9 +35,12 @@ def test_inconsistent_policy_is_refused() -> None:
 
 
 def test_sensitive_permissions_are_not_granted_by_default() -> None:
-    for definition in ROLE_DEFINITIONS.values():
-        assert "funding:validate:self" not in definition["permissions"]
-        assert "payments:method:institutional_funding" not in definition["permissions"]
+    """Seul le comptable saisit une prise en charge d'office, et il ne la valide pas."""
+    for name, definition in ROLE_DEFINITIONS.items():
+        droits = definition["permissions"]
+        assert "funding:validate:self" not in droits
+        assert ("payments:method:institutional_funding" in droits) == (name == "accountant")
+    assert "funding:validate" not in ROLE_DEFINITIONS["accountant"]["permissions"]
 
 
 @pytest.mark.asyncio

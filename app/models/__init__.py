@@ -133,6 +133,7 @@ from app.models.timetable import (  # noqa: F401
     Timetable,
     TimetableSlot,
 )
+from app.models.trash_purge import TrashPurgeWarning  # noqa: F401
 
 # Utilisateurs et profils
 from app.models.user import (  # noqa: F401
