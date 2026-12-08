@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T02:10:17Z",
+  "generated_at": "2026-12-08T02:49:18Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -36,6 +36,22 @@
               "administration"
             ],
             "pull_request": null
+          },
+          {
+            "text": "Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 608
+          },
+          {
+            "text": "Balance âgée : ce que chaque famille doit, rangé par ancienneté de retard, avec totaux par classe et exports Excel ou PDF",
+            "audience": [
+              "comptable",
+              "direction"
+            ],
+            "pull_request": 606
           },
           {
             "text": "Corbeille : suppression définitive automatique, après un délai choisi par l'établissement (30, 90, 180 ou 365 jours, ou jamais), des seuls élèves sans aucun versement, note, bulletin, présence ni document ; la direction est prévenue par courriel sept jours avant",
@@ -1448,6 +1464,14 @@
           }
         ],
         "Fixed": [
+          {
+            "text": "Accord de paiement : une remise accordée après l'accord réduit ses dernières échéances ; la famille n'est plus déclarée en retard ni ses documents retenus à tort",
+            "audience": [
+              "comptable",
+              "parent"
+            ],
+            "pull_request": 606
+          },
           {
             "text": "Inscription : un matricule déjà porté par un élève dans la corbeille est refusé avec un message qui renvoie vers la restauration, au lieu d'une erreur technique",
             "audience": [

@@ -13,6 +13,8 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève *(administration)*
 - Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe *(administration)*
 - Spotlight : le numéro de téléphone complet d'un parent retrouve sa fiche, pour les comptes autorisés à consulter les parents *(administration)*
+- Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations *(comptable, direction)* (#608)
+- Balance âgée : ce que chaque famille doit, rangé par ancienneté de retard, avec totaux par classe et exports Excel ou PDF *(comptable, direction)* (#606)
 - Corbeille : suppression définitive automatique, après un délai choisi par l'établissement (30, 90, 180 ou 365 jours, ou jamais), des seuls élèves sans aucun versement, note, bulletin, présence ni document ; la direction est prévenue par courriel sept jours avant *(direction, administration)*
 - Corbeille : la liste indique pour chaque élève la date de suppression automatique prévue, ou la raison pour laquelle il reste *(administration, direction)*
 - Corbeille : la mise à la corbeille se fait sans motif, qui reste obligatoire pour la suppression définitive *(administration, direction)*
@@ -30,6 +32,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Emploi du temps : chaque classe choisit, pour chaque matière, son enseignant parmi ceux retenus pour le niveau ; la génération, les créneaux, les bulletins et la fiche enseignant l'utilisent ; les heures de la fiche enseignant se comptent classe par classe *(admin, direction des études)*
 
 ### Fixed
+- Accord de paiement : une remise accordée après l'accord réduit ses dernières échéances ; la famille n'est plus déclarée en retard ni ses documents retenus à tort *(comptable, parent)* (#606)
 - Inscription : un matricule déjà porté par un élève dans la corbeille est refusé avec un message qui renvoie vers la restauration, au lieu d'une erreur technique *(administration, secrétariat)*
 - Corbeille : la suppression définitive d'un élève porteur de convocations ou d'autorisations de rattrapage est refusée avec un message explicite, au lieu d'échouer en cours de route *(direction)*
 - Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut *(comptable, direction, administration)* (#584)

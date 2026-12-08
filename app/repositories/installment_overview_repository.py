@@ -37,6 +37,7 @@ class EnrollmentIdentity:
     matricule: str | None
     class_id: int
     class_name: str
+    student_id: int
 
 
 async def list_identities(
@@ -54,6 +55,7 @@ async def list_identities(
             Student.enrollment_number,
             Class.id,
             Class.name,
+            Student.id,
         )
         .join(Student, Student.id == Enrollment.student_id)
         .join(Class, Class.id == Enrollment.class_id)
@@ -98,6 +100,7 @@ async def list_identities(
             matricule=r[3],
             class_id=int(r[4]),
             class_name=r[5],
+            student_id=int(r[6]),
         )
         for r in rows
     ]

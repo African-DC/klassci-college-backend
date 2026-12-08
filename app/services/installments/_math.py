@@ -114,6 +114,24 @@ def resolve_grid_amounts(total: Decimal, lines: list[GridLine]) -> list[Decimal]
     return [amount if amount is not None else Decimal("0") for amount in amounts]
 
 
+def cap_to_due(total: Decimal, plan: list[tuple[date_type, Decimal]]) -> list[Decimal]:
+    """Ramène un accord négocié au dû actuel ; les montants sortent dans l'ordre reçu.
+
+    L'accord est signé au franc près sur le dû du jour. Une bourse ou une
+    exonération accordée ensuite fait baisser ce dû sans toucher à l'accord :
+    ses échéances réclameraient alors de l'argent qui n'est plus dû, et la
+    famille verrait ses documents retenus. On honore les échéances de la plus
+    proche à la plus lointaine **par date**, quelle que soit leur position dans
+    l'accord : les dernières absorbent la baisse.
+    """
+    remaining = max(total, Decimal("0"))
+    amounts = [Decimal("0")] * len(plan)
+    for index in sorted(range(len(plan)), key=lambda i: plan[i][0]):
+        amounts[index] = min(plan[index][1], remaining)
+        remaining -= amounts[index]
+    return amounts
+
+
 @dataclass(frozen=True, slots=True)
 class Arrears:
     """État de retard d'une inscription à une date donnée."""
@@ -129,6 +147,20 @@ class Arrears:
         return self.late_amount > 0
 
 
+def open_amounts(
+    schedule: list[tuple[date_type, Decimal]], paid: Decimal
+) -> list[tuple[date_type, Decimal]]:
+    """Ce qui reste ouvert par échéance, le versé soldant d'abord la plus ancienne."""
+    credit = paid
+    result: list[tuple[date_type, Decimal]] = []
+    for due_date, amount in sorted(schedule, key=lambda line: line[0]):
+        covered = min(credit, amount)
+        credit -= covered
+        if amount > covered:
+            result.append((due_date, amount - covered))
+    return result
+
+
 def compute_arrears(
     schedule: list[tuple[date_type, Decimal]], paid: Decimal, today: date_type
 ) -> Arrears:
@@ -140,10 +172,15 @@ def compute_arrears(
     toutes les familles qui paient en plusieurs fois, c'est-à-dire presque
     toutes.
 
-    `schedule` est supposé trié par date d'échéance.
+    `schedule` peut arriver dans n'importe quel ordre : rien n'oblige l'école
+    à numéroter les échéances d'un accord dans l'ordre des dates.
     """
+    schedule = sorted(schedule, key=lambda line: line[0])
     due_so_far = sum((amount for due_date, amount in schedule if due_date <= today), Decimal("0"))
-    late_amount = max(Decimal("0"), due_so_far - paid)
+    late_amount = sum(
+        (amount for due_date, amount in open_amounts(schedule, paid) if due_date <= today),
+        Decimal("0"),
+    )
 
     next_due = next(((d, a) for d, a in schedule if d > today), None)
 
