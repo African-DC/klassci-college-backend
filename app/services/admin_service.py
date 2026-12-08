@@ -89,6 +89,7 @@ from app.services import archive_service, fees_paid, photo_lifecycle, subject_te
 from app.services import fee_entitlements as entitlements
 from app.services.audited_crud import audited_update
 from app.services.finance_visibility import FinanceView, payment_pulse, redact
+from app.services.matricule_service import ensure_matricule_free
 from app.services.teacher_workload import teacher_weekly_hours
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,7 @@ async def get_student(db: AsyncSession, student_id: int) -> StudentResponse:
 async def create_student(
     db: AsyncSession, data: StudentCreate, *, created_by: int
 ) -> StudentResponse:
+    await ensure_matricule_free(db, data.enrollment_number)
     # Check email uniqueness
     existing = (await db.execute(select(User).where(User.email == data.email))).scalar_one_or_none()
     if existing:

@@ -2,10 +2,13 @@
 
 import re
 
+from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.archive_filter import INCLUDE_ARCHIVED
 from app.models.academic import AcademicYear, SchoolSettings
+from app.models.user import Student
 
 
 async def generate_enrollment_number(
@@ -138,3 +141,41 @@ async def preview_enrollment_number(
         "preview": output,
         "next_sequence": counter,
     }
+
+
+async def ensure_matricule_free(
+    db: AsyncSession, matricule: str | None, *, exclude_student_id: int | None = None
+) -> None:
+    """Refuse en français un matricule déjà porté, y compris par un élève dans la corbeille.
+
+    La contrainte d'unicité de la base ne voit pas la corbeille aux yeux du
+    secrétariat : sans cette lecture, un matricule d'élève mis de côté
+    déclencherait une erreur brute à l'enregistrement. Le message renvoie vers
+    la restauration, qui est le geste juste.
+    """
+    valeur = (matricule or "").strip()
+    if not valeur:
+        return
+    stmt = (
+        select(Student.id, Student.first_name, Student.last_name, Student.archived_at)
+        .where(Student.enrollment_number == valeur)
+        .execution_options(**{INCLUDE_ARCHIVED: True})
+    )
+    if exclude_student_id is not None:
+        stmt = stmt.where(Student.id != exclude_student_id)
+    trouve = (await db.execute(stmt)).first()
+    if trouve is None:
+        return
+    nom = f"{trouve.first_name} {trouve.last_name}".strip()
+    if trouve.archived_at is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Le matricule {valeur} appartient à un élève placé dans la corbeille. "
+                "Restaurez cette fiche depuis la corbeille au lieu de la recréer."
+            ),
+        )
+    raise HTTPException(
+        status_code=409,
+        detail=f"Le matricule {valeur} est déjà attribué à {nom}.",
+    )

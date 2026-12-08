@@ -23,6 +23,7 @@ Deux principes de construction :
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import select
@@ -191,12 +192,19 @@ def compose_notice(
     return subject, text_body, html_body
 
 
-async def _resolve_actor_name(db: AsyncSession, actor_id: int) -> str:
+#: Le système agit seul : la suppression automatique. Le courriel doit le
+#: dire, pour qu'on ne cherche pas un humain qui n'a rien fait.
+SYSTEM_ACTOR_LABEL = "Le système (suppression automatique)"
+
+
+async def _resolve_actor_name(db: AsyncSession, actor_id: int | None) -> str:
     """Nom lisible de l'auteur, ou son identifiant en dernier recours.
 
     On ne renonce jamais à nommer quelqu'un : « Utilisateur 12 » reste
     exploitable pour retrouver qui a agi, « inconnu » ne l'est pas.
     """
+    if actor_id is None:
+        return SYSTEM_ACTOR_LABEL
     if not actor_id:
         return "Utilisateur inconnu"
     # Les deux profils sont chargés dans la requête, pas au moment de lire le
@@ -302,3 +310,106 @@ async def _deliver(
             ", ".join(recipients),
         )
     return delivered
+
+
+# ---------------------------------------------------------------------------
+# Avertissement avant suppression automatique
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPurge:
+    """Un élève qui sera supprimé automatiquement, et à partir de quand."""
+
+    label: str
+    purge_on: datetime
+
+
+def compose_purge_warning(
+    items: Sequence[PendingPurge], *, school: SchoolSettings, days: int, warning_days: int
+) -> tuple[str, str, str]:
+    """Compose (objet, corps texte, corps HTML) de l'avertissement.
+
+    Le message donne le délai, la liste, et le moyen d'éviter la suppression :
+    restaurer la fiche, ou allonger le délai. Rien n'est supprimé avant que la
+    direction ait pu réagir.
+    """
+    school_name = school.school_name or "l'établissement"
+    nombre = len(items)
+    subject = (
+        f"Suppression automatique prévue — {nombre} "
+        f"{'élève' if nombre == 1 else 'élèves'} — {school_name}"
+    )
+    lignes = [
+        f"Suppression automatique prévue dans KLASSCI — {school_name}",
+        "",
+        (
+            f"Les élèves ci-dessous sont dans la corbeille depuis plus de {days} jours "
+            "et n'ont aucune trace dans le logiciel : ni versement, ni note, ni bulletin, "
+            "ni présence, ni document. Ils seront supprimés définitivement à la date "
+            "indiquée, sauf si vous intervenez."
+        ),
+        "",
+    ]
+    lignes.extend(f"  - {item.label} : à partir du {_format_day(item.purge_on)}" for item in items)
+    lignes.extend(
+        [
+            "",
+            "Pour conserver une fiche, restaurez-la depuis la corbeille. "
+            f"Pour allonger le délai, modifiez-le dans les paramètres de l'établissement. "
+            f"Cet avertissement est envoyé {warning_days} jours au moins avant la suppression.",
+        ]
+    )
+    text_body = "\n".join(lignes)
+
+    items_html = "".join(
+        f"<li>{item.label} : à partir du {_format_day(item.purge_on)}</li>" for item in items
+    )
+    html_body = (
+        "<h2>Suppression automatique prévue</h2>"
+        f"<p>{school_name}</p>"
+        f"<p>Les élèves ci-dessous sont dans la corbeille depuis plus de {days} jours "
+        "et n'ont aucune trace dans le logiciel. Ils seront supprimés définitivement "
+        "à la date indiquée, sauf si vous intervenez.</p>"
+        f"<ul>{items_html}</ul>"
+        "<p>Pour conserver une fiche, restaurez-la depuis la corbeille. Pour allonger "
+        "le délai, modifiez-le dans les paramètres de l'établissement.</p>"
+    )
+    return subject, text_body, html_body
+
+
+def _format_day(moment: datetime) -> str:
+    return moment.strftime("%d/%m/%Y")
+
+
+async def send_purge_warning(
+    db: AsyncSession, items: Sequence[PendingPurge], *, days: int, warning_days: int
+) -> bool:
+    """Envoie l'avertissement groupé. Retourne `True` seulement si un envoi a abouti.
+
+    L'appelant n'enregistre la trace de l'avertissement que sur un `True` : un
+    avertissement qui n'est jamais parti ne doit pas compter comme donné, sans
+    quoi l'élève serait supprimé sans que personne ait été prévenu.
+    Ne lève jamais.
+    """
+    from app.services import admin_service
+
+    if not items:
+        return False
+    try:
+        school = await admin_service.get_school_settings(db)
+        recipients = resolve_recipients(school)
+        if not recipients:
+            logger.warning(
+                "Aucun destinataire pour l'avertissement de suppression automatique : "
+                "%s élève(s) non avertis, aucune suppression ne partira pour eux",
+                len(items),
+            )
+            return False
+        subject, text_body, html_body = compose_purge_warning(
+            items, school=school, days=days, warning_days=warning_days
+        )
+        return await _deliver(school, recipients, subject, text_body, html_body)
+    except Exception:
+        logger.exception("L'avertissement de suppression automatique n'a pas pu partir")
+        return False

@@ -13,6 +13,10 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève *(administration)*
 - Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe *(administration)*
 - Spotlight : le numéro de téléphone complet d'un parent retrouve sa fiche, pour les comptes autorisés à consulter les parents *(administration)*
+- Corbeille : suppression définitive automatique, après un délai choisi par l'établissement (30, 90, 180 ou 365 jours, ou jamais), des seuls élèves sans aucun versement, note, bulletin, présence ni document ; la direction est prévenue par courriel sept jours avant *(direction, administration)*
+- Corbeille : la liste indique pour chaque élève la date de suppression automatique prévue, ou la raison pour laquelle il reste *(administration, direction)*
+- Corbeille : la mise à la corbeille se fait sans motif, qui reste obligatoire pour la suppression définitive *(administration, direction)*
+- Comptabilité : le comptable peut enregistrer un versement de financeur ; sa validation reste à la direction *(comptable, direction)*
 - Bilan des prises en charge par financeur : montants enregistrés, en attente, validés, rejetés et annulés, filtrables comme la liste des versements *(comptable, direction)* (#584)
 - Prises en charge : encaissement institutionnel optionnel, justificatif obligatoire, validation distincte, contrôle des allocations, reçu identifié, filtre financeur exact dans le journal et les exports, détail historique et montant validé dans les portails familles, verrouillage cohérent des corrections, nom historique du financeur sur l’état individuel des frais PDF, filtres classe/élève et CSV des imputations *(comptable, direction, administration)*
 - Préparation des prises en charge : politique de validation par établissement, permissions distinctes et métadonnées historiques des financeurs *(direction, administration)*
@@ -26,6 +30,8 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 - Emploi du temps : chaque classe choisit, pour chaque matière, son enseignant parmi ceux retenus pour le niveau ; la génération, les créneaux, les bulletins et la fiche enseignant l'utilisent ; les heures de la fiche enseignant se comptent classe par classe *(admin, direction des études)*
 
 ### Fixed
+- Inscription : un matricule déjà porté par un élève dans la corbeille est refusé avec un message qui renvoie vers la restauration, au lieu d'une erreur technique *(administration, secrétariat)*
+- Corbeille : la suppression définitive d'un élève porteur de convocations ou d'autorisations de rattrapage est refusée avec un message explicite, au lieu d'échouer en cours de route *(direction)*
 - Prises en charge : une fois validée, une prise en charge ne peut plus être annulée ni réimputée par la caissière qui l'a saisie, seul le contrôleur le peut *(comptable, direction, administration)* (#584)
 - Réimputation d'un versement : l'écran affiche aussitôt la nouvelle répartition, et n'annonce plus une erreur alors que le déplacement a été enregistré *(caissier, comptable)* (#584)
 - Caisse : une prise en charge en attente de validation n'entre plus dans le total encaissé de la journée *(caissier, comptable)* (#584)

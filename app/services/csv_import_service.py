@@ -8,6 +8,7 @@ from datetime import date, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.archive_filter import INCLUDE_ARCHIVED
 from app.core.audit import AuditAction, audit_log
 from app.core.exceptions import BusinessValidationError
 from app.models.academic import AcademicYear, Class, SchoolSettings
@@ -135,7 +136,12 @@ async def import_students_from_csv(
     classes = {c.name.strip().lower(): c for c in result.scalars().all()}
 
     # Pre-fetch existing enrollment numbers to detect duplicates
-    stmt = select(Student.enrollment_number).where(Student.enrollment_number.isnot(None))
+    # Les fiches dans la corbeille comptent : leur matricule reste attribué.
+    stmt = (
+        select(Student.enrollment_number)
+        .where(Student.enrollment_number.isnot(None))
+        .execution_options(**{INCLUDE_ARCHIVED: True})
+    )
     result = await db.execute(stmt)
     existing_numbers = {r[0] for r in result.all()}
 
