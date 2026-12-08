@@ -16,6 +16,8 @@ class SearchResult(BaseModel):
 
 class SearchResponse(BaseModel):
     results: list[SearchResult]
+    # Matching rows per returned kind, capped at 1000 (1000 means 1000 or more).
+    totals: dict[SearchKind, int] = {}
 
 
 class SearchRequest(BaseModel):

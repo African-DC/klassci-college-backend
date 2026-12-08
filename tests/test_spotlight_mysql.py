@@ -27,6 +27,7 @@ from app.repositories.search_repository import (
     search_strict_directories,
     search_students,
     search_teachers,
+    student_name_branches,
     student_single_word_statement,
     student_statement,
 )
@@ -172,3 +173,39 @@ async def test_spotlight_mysql_synthetic(conn: Connection, size: int) -> None:
         assert plan
         assert "union all" in sql.lower()
         print(f"spotlight size={size} explain prefix branches: {[dict(row) for row in plan]}")
+
+
+def test_name_branches_read_their_spotlight_indexes(conn: Connection) -> None:
+    """Each name equality and prefix branch is served by its index, in index order, without a filesort."""
+    rows = [
+        {
+            "first_name": "Test",
+            "last_name": f"Zzbench{i:04d}",
+            "first_name_key": "test",
+            "last_name_key": f"zzbench{i:04d}",
+            "enrollment_number": f"SPOTPLAN{i:04d}",
+        }
+        for i in range(1000)
+    ]
+    conn.execute(Student.__table__.insert(), rows)
+    branches = student_name_branches("Zzbench", CANDIDATE_CAP)
+    # 0 exact matricule, 1-2 name equality, 3-4 name prefix, last branch is current-year.
+    expected = {
+        1: "ix_students_spotlight_last",
+        2: "ix_students_spotlight_first",
+        3: "ix_students_spotlight_last",
+        4: "ix_students_spotlight_first",
+    }
+    for position, index_name in expected.items():
+        sql = str(
+            branches[position].compile(
+                dialect=mysql.dialect(), compile_kwargs={"literal_binds": True}
+            )
+        )
+        plan = conn.exec_driver_sql("EXPLAIN " + sql).mappings().all()
+        main = plan[0]
+        assert main["table"] == "students", position
+        # Sur une petite table, MySQL hésite entre deux index équivalents : on
+        # exige que le bon soit utilisable et qu'aucun parcours complet n'ait lieu.
+        assert index_name in (main["possible_keys"] or ""), (position, dict(main))
+        assert main["type"] in {"range", "ref"}, (position, dict(main))

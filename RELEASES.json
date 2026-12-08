@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T03:07:10Z",
+  "generated_at": "2026-12-08T03:11:07Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -17,6 +17,34 @@
               "parent"
             ],
             "pull_request": 613
+          },
+          {
+            "text": "Spotlight : les élèves homonymes présents cette année apparaissent en premier, avec leur classe, leur matricule et le nombre total de résultats",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
+          },
+          {
+            "text": "Spotlight : le numéro de téléphone complet d'un parent retrouve sa fiche, pour les comptes autorisés à consulter les parents",
+            "audience": [
+              "administration"
+            ],
+            "pull_request": null
           },
           {
             "text": "Bilan des inscriptions refusées ou annulées qui gardent des versements encaissés, en lecture seule ; rien n'est corrigé automatiquement",

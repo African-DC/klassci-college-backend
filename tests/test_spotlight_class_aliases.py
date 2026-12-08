@@ -42,3 +42,19 @@ def test_sections_are_not_removed() -> None:
     assert "6ème b" in variants
     assert "6ème" not in variants
     assert "6ème a" not in variants
+
+
+@pytest.mark.parametrize("query", ["6 A", "6A", "6 a", "6e A", "6ème A", "6eme A", "6emeA"])
+def test_bare_and_spelled_grades_share_the_same_spellings(query: str) -> None:
+    variants = class_prefixes(query)
+    assert {"6e a", "6ème a", "6eme a"} <= set(variants)
+    assert "5e a" not in variants
+    assert len(variants) <= 13
+
+
+def test_bare_grade_needs_a_grade_and_a_short_section() -> None:
+    assert "5e b" in class_prefixes("5 B")
+    assert class_prefixes("6000000") == ("6000000",)
+    assert class_prefixes("2 A") == ("2 A",)
+    assert class_prefixes("412") == ("412",)
+    assert class_prefixes("6 12") == ("6 12",)

@@ -10,6 +10,10 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 
 ### Added
 - Relances d'impayés par e-mail, et WhatsApp avec un modèle approuvé : une famille qui a payé, promis ou contesté entre-temps ne reçoit rien *(comptable, direction, parent)* (#613)
+- Spotlight : les élèves homonymes présents cette année apparaissent en premier, avec leur classe, leur matricule et le nombre total de résultats *(administration)*
+- Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève *(administration)*
+- Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe *(administration)*
+- Spotlight : le numéro de téléphone complet d'un parent retrouve sa fiche, pour les comptes autorisés à consulter les parents *(administration)*
 - Bilan des inscriptions refusées ou annulées qui gardent des versements encaissés, en lecture seule ; rien n'est corrigé automatiquement *(direction, comptable)* (#584)
 - Paramètres : la politique du trop-perçu est réglable ; seule la mise en refus est disponible pour l'instant *(direction)* (#584)
 - Recouvrement : dossier par famille avec responsables à joindre, dettes de toutes les années, fratrie, échanges, promesses suivies selon les versements et contestations *(comptable, direction)* (#608)
