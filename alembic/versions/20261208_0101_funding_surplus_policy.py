@@ -1,7 +1,7 @@
 """Politique du trop-perçu : une colonne, une seule valeur livrée.
 
-Revision ID: 0100_funding_surplus_policy
-Revises: 0099_accountant_funding
+Revision ID: 0101_funding_surplus_policy
+Revises: 0100_collection_events
 
 Ajoute `school_settings.funding_surplus_policy`, avec `refuser` pour défaut :
 c'est le comportement d'aujourd'hui, un versement qui dépasse la dette est
@@ -14,8 +14,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0100_funding_surplus_policy"
-down_revision = "0099_accountant_funding"
+revision = "0101_funding_surplus_policy"
+down_revision = "0100_collection_events"
 branch_labels = None
 depends_on = None
 
