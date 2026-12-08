@@ -62,6 +62,8 @@ class MailPulseResult:
     error_message: str | None = None
     message_id: str | None = None
     contact_id: str | None = None
+    # Échec passager : réessayer plus tard, avec la même clé, a un sens.
+    retryable: bool = False
 
     @classmethod
     def dry_run(cls) -> "MailPulseResult":
@@ -69,7 +71,15 @@ class MailPulseResult:
 
     @classmethod
     def transport_error(cls, message: str) -> "MailPulseResult":
-        return cls(ok=False, status="error", error_message=message)
+        return cls(ok=False, status="error", error_message=message, retryable=True)
+
+
+@dataclass(frozen=True, slots=True)
+class MessageTemplate:
+    """Modèle approuvé côté MailPulse, seul accepté par WhatsApp hors conversation."""
+
+    key: str
+    variables: dict[str, str]
 
 
 def normalize_phone_e164(raw: str, *, default_country: str = "225") -> str | None:
@@ -160,6 +170,7 @@ class MailPulseClient:
         sender_name: str | None = None,
         idempotency_key: str | None = None,
         external_event_id: str | None = None,
+        template: MessageTemplate | None = None,
     ) -> MailPulseResult:
         recipient_type = "email" if channel == "email" else "phone"
         value = recipient
@@ -186,6 +197,13 @@ class MailPulseClient:
             "recipient": {"type": recipient_type, "value": value},
             "content": {"type": "text", "text": _sanitize(body)},
         }
+        if template is not None:
+            payload["content"] = {
+                "type": "template",
+                "template_key": template.key,
+                "locale": "fr",
+                "variables": template.variables,
+            }
         if metadata:
             payload["metadata"] = metadata
 
@@ -253,10 +271,16 @@ def _sanitize(text: str) -> str:
     return "".join(ch for ch in text if ch == "\n" or unicodedata.category(ch)[0] != "C")
 
 
+# Clé refusée (401, 403) comprise : l'école peut la corriger avant la reprise.
+_RETRYABLE = frozenset({401, 403, 408, 429})
+
+
 def _parse_response(resp: httpx.Response, *, operation: str) -> MailPulseResult:
     try:
         data = resp.json()
     except ValueError:
+        data = {}
+    if not isinstance(data, dict):
         data = {}
 
     if resp.status_code in (200, 201, 202):
@@ -280,4 +304,5 @@ def _parse_response(resp: httpx.Response, *, operation: str) -> MailPulseResult:
         error_code=code,
         error_message=humanize_error(code),
         message_id=message.get("id"),
+        retryable=resp.status_code in _RETRYABLE or resp.status_code >= 500,
     )

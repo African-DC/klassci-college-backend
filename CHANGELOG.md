@@ -9,6 +9,7 @@ le projet adhère à [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Added
+- Relances d'impayés par e-mail, et WhatsApp avec un modèle approuvé : une famille qui a payé, promis ou contesté entre-temps ne reçoit rien *(comptable, direction, parent)* (#613)
 - Spotlight : les élèves homonymes présents cette année apparaissent en premier, avec leur classe, leur matricule et le nombre total de résultats *(administration)*
 - Spotlight : un matricule partiel de trois chiffres ou plus suffit à retrouver un élève *(administration)*
 - Spotlight : « 6 A », « 6A », « 6e A » et « 6ème A » désignent la même classe *(administration)*

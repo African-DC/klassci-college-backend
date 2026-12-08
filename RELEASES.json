@@ -1,6 +1,6 @@
 {
   "product": "klassci-college-backend",
-  "generated_at": "2026-12-08T03:00:48Z",
+  "generated_at": "2026-12-08T03:11:07Z",
   "current_version": "0.1.0-alpha",
   "versions": [
     {
@@ -9,6 +9,15 @@
       "released": false,
       "sections": {
         "Added": [
+          {
+            "text": "Relances d'impayés par e-mail, et WhatsApp avec un modèle approuvé : une famille qui a payé, promis ou contesté entre-temps ne reçoit rien",
+            "audience": [
+              "comptable",
+              "direction",
+              "parent"
+            ],
+            "pull_request": 613
+          },
           {
             "text": "Spotlight : les élèves homonymes présents cette année apparaissent en premier, avec leur classe, leur matricule et le nombre total de résultats",
             "audience": [

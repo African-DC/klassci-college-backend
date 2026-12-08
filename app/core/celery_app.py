@@ -16,6 +16,7 @@ celery_app = Celery(
         "app.tasks.cash_tasks",
         "app.tasks.handoff_tasks",
         "app.tasks.trash_tasks",
+        "app.tasks.reminder_tasks",
     ],
 )
 
@@ -50,6 +51,12 @@ celery_app.conf.beat_schedule = {
     "trash-sweep-daily": {
         "task": "trash.sweep_all_tenants",
         "schedule": crontab(hour=_TRASH_HOUR_UTC, minute=_TRASH_MINUTE_UTC),
+    },
+    # Relances d'impayés. Les heures d'envoi sont celles de chaque école : la
+    # tâche passe souvent et ne fait rien en dehors.
+    "reminders-send": {
+        "task": "reminders.send_all_tenants",
+        "schedule": crontab(minute="*/10"),
     },
     # Le sas des dépôts par téléphone, balayé au quart d'heure et non la nuit.
     #

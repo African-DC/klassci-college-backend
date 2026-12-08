@@ -27,6 +27,7 @@ from app.models.enrollment import Document, Enrollment, StudentOption
 from app.models.fee import EnrollmentFee, Payment, PaymentAllocation
 from app.models.grade import Bulletin, CouncilStudentDecision, Grade, SubjectAverage
 from app.models.installment import EnrollmentInstallment
+from app.models.reminder import FeeReminder
 from app.models.school_life import ParentSummons, RetakeAuthorization
 from app.models.trash_purge import TrashPurgeWarning
 from app.models.user import ParentStudent, Student
@@ -160,6 +161,7 @@ async def purge_student_keeping_payments(
             (EnrollmentInstallment, "échéance", "échéances"),
             (StudentOption, "option choisie", "options choisies"),
             (Document, "pièce justificative", "pièces justificatives"),
+            (FeeReminder, "relance d'impayé", "relances d'impayés"),
         ):
             count = await _count(db, model, model.enrollment_id.in_(enrollment_ids))
             if count:

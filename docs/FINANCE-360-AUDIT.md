@@ -14,9 +14,9 @@ qui tourne en production. « Absent » vient de recherches par mots-clés.
 | Prises en charge | Présent, validation distincte | Non étudié | Créance sur l'organisme à créer |
 | Dettes d'une année passée | Présent à la réinscription | Présent | À réunir dans le recouvrement |
 | Balance âgée | Livrée avec ce document | Partielle | Vue par famille, par organisme |
-| Relances planifiées | Absent | Présent, fragile | Lot relances |
+| Relances planifiées | Livrées (#613) | Présent, fragile | Retour de livraison MailPulse |
 | Promesses de paiement | Livrées (#608) | Non étudié | Suivi par organisme |
-| File d'envoi durable | Absent (#537) | Non étudié | Préalable aux relances |
+| File d'envoi durable | Relances seulement (#613) | Non étudié | Versements, absences, notes (#537) |
 | Dépenses, fournisseurs, budgets | Absent | Absent | Lot dépenses |
 | Comptes de trésorerie, rapprochement bancaire | Absent | Non étudié | Lot dépenses |
 | Paie | Absent | Présent, règles à valider | Validation externe d'abord |
@@ -55,9 +55,22 @@ Limites :
   une prise en charge compte au jour de sa validation.
 - Une seule promesse en cours par élève. Une promesse échue reste au dossier.
 - Une contestation ouverte sort la famille de la liste à contacter.
-- Aucun message ne part : l'école appelle, puis note.
 - Une famille à jour cette année mais débitrice d'une année passée apparaît en
   choisissant cette année-là.
+
+## Règles des relances
+
+- Rien ne part sans un clic. L'envoi automatique existe, désactivé par défaut : une
+  préparation par jour, sur l'année en cours.
+- Écartés : contestation, promesse ou rappel en cours, versement en attente, retard
+  trop récent ou trop faible, relance de moins de 7 jours (réglable).
+- Tout est revérifié juste avant l'envoi. Le montant annoncé est celui du moment.
+- Une reprise garde la même clé et le même texte ; si le montant a changé, elle est abandonnée.
+- Trois reprises (10 minutes, 1 heure, 6 heures), puis échec affiché.
+- Une fiche parent reliée à plus de 13 élèves n'est pas une famille : elle ne reçoit rien.
+- L'adresse et le texte sont effacés une fois le message traité.
+- « Transmise » veut dire acceptée par MailPulse, pas lue par la famille.
+- Les interrupteurs MailPulse de l'école s'appliquent tous.
 
 ## Réglementation : à faire valider
 
@@ -81,7 +94,7 @@ Sources : [SYCEBNL](https://www.ohada.com/actualite/6569/acte-uniforme-relatif-a
 ## Ordre proposé
 
 1. **Recouvrement** (livré, #608) : dossier par famille, contacts, promesses, dettes de toutes les années.
-2. **Relances** : file d'envoi durable (#537), puis règles et envois.
+2. **Relances** (livré, #613).
 3. **Dépenses et trésorerie** : fournisseurs, approbation, comptes, rapprochement.
 4. **Prévisions** : encaissements d'abord, comparés à une méthode naïve.
 5. **Comptabilité générale et paie** : après validation du référentiel par un expert-comptable.

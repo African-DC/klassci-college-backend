@@ -112,6 +112,7 @@ from app.models.permission import (  # noqa: F401
 
 # Personal Access Tokens (CLI / agents)
 from app.models.personal_access_token import PersonalAccessToken  # noqa: F401
+from app.models.reminder import FeeReminder, ReminderPolicy  # noqa: F401
 
 # Vie scolaire (convocations, autorisations de rattrapage)
 from app.models.school_life import (  # noqa: F401
