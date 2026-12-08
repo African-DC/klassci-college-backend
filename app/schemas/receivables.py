@@ -5,7 +5,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-AgingScope = Literal["overdue", "open"]
+# « todo », « waiting » et « disputed » découpent les familles en retard.
+AgingScope = Literal["overdue", "todo", "waiting", "disputed", "open"]
+FollowUpState = Literal[
+    "to_contact", "promise_broken", "promise_open", "contact_planned", "disputed"
+]
 
 
 class AgingAmounts(BaseModel):
@@ -20,12 +24,16 @@ class AgingAmounts(BaseModel):
 
 class AgingRow(AgingAmounts):
     enrollment_id: int
+    student_id: int
     student_name: str
     matricule: str | None
     class_id: int
     class_name: str
     oldest_due_date: date | None
     days_overdue: int
+    # Vide quand la famille n'est pas en retard.
+    follow_up: FollowUpState | None
+    follow_up_on: date | None
 
 
 class AgingClassRow(AgingAmounts):

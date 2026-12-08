@@ -14,8 +14,8 @@ qui tourne en production. « Absent » vient de recherches par mots-clés.
 | Prises en charge | Présent, validation distincte | Non étudié | Créance sur l'organisme à créer |
 | Dettes d'une année passée | Présent à la réinscription | Présent | À réunir dans le recouvrement |
 | Balance âgée | Livrée avec ce document | Partielle | Vue par famille, par organisme |
-| Relances planifiées | Absent | Présent, fragile | Lot recouvrement |
-| Promesses de paiement | Absent | Non étudié | Lot recouvrement |
+| Relances planifiées | Absent | Présent, fragile | Lot relances |
+| Promesses de paiement | Livrées (#608) | Non étudié | Suivi par organisme |
 | File d'envoi durable | Absent (#537) | Non étudié | Préalable aux relances |
 | Dépenses, fournisseurs, budgets | Absent | Absent | Lot dépenses |
 | Comptes de trésorerie, rapprochement bancaire | Absent | Non étudié | Lot dépenses |
@@ -49,6 +49,16 @@ Limites :
 - Une prise en charge validée compte comme réglée, même si l'organisme n'a pas encore viré.
 - 5 000 inscriptions au plus par consultation, avec une erreur explicite au-delà.
 
+## Règles du recouvrement
+
+- Une promesse ne change aucun solde. Elle est tenue si la somme entre avant sa date ;
+  une prise en charge compte au jour de sa validation.
+- Une seule promesse en cours par élève. Une promesse échue reste au dossier.
+- Une contestation ouverte sort la famille de la liste à contacter.
+- Aucun message ne part : l'école appelle, puis note.
+- Une famille à jour cette année mais débitrice d'une année passée apparaît en
+  choisissant cette année-là.
+
 ## Réglementation : à faire valider
 
 Les sites officiels ivoiriens n'ont presque rien livré. **Rien de ce qui suit ne
@@ -70,7 +80,7 @@ Sources : [SYCEBNL](https://www.ohada.com/actualite/6569/acte-uniforme-relatif-a
 
 ## Ordre proposé
 
-1. **Recouvrement** : dossier par famille, contacts, promesses, dettes de toutes les années.
+1. **Recouvrement** (livré, #608) : dossier par famille, contacts, promesses, dettes de toutes les années.
 2. **Relances** : file d'envoi durable (#537), puis règles et envois.
 3. **Dépenses et trésorerie** : fournisseurs, approbation, comptes, rapprochement.
 4. **Prévisions** : encaissements d'abord, comparés à une méthode naïve.

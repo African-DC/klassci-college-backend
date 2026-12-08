@@ -1,13 +1,13 @@
 """Balance âgée d'une année scolaire, pour l'écran comme pour les exports."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BusinessValidationError
-from app.repositories import installment_repository
+from app.repositories import collection_repository, installment_repository
 from app.schemas.receivables import (
     AgingAmounts,
     AgingClassRow,
@@ -15,12 +15,52 @@ from app.schemas.receivables import (
     AgingRow,
     AgingScope,
     AgingTotals,
+    FollowUpState,
 )
 from app.services.installments.cohort import EnrollmentPosition, load_positions
 from app.services.receivables.aging import Aging, age_balance, bucket_labels, parse_bounds
+from app.services.receivables.follow_up import TODO_STATES, WAITING_STATES, FollowUp, follow_up
 
 _ZERO = Decimal("0")
 _Entry = tuple[EnrollmentPosition, Aging]
+
+_SCOPE_STATES: dict[AgingScope, frozenset[FollowUpState]] = {
+    "todo": TODO_STATES,
+    "waiting": WAITING_STATES,
+    "disputed": frozenset({"disputed"}),
+}
+
+
+async def _follow_ups(
+    db: AsyncSession, entries: Sequence[_Entry], today: date
+) -> dict[int, FollowUp]:
+    """Où en est chaque famille en retard, par élève, en lectures groupées."""
+    late = [p.identity.student_id for p, a in entries if a.overdue_total > _ZERO]
+    events = await collection_repository.events_by_student(db, late)
+    receipts: dict[int, list[collection_repository.Receipt]] = {}
+    if events:
+        since = min(history[0].created_at for history in events.values())
+        receipts = await collection_repository.receipts_by_student(db, list(events), since=since)
+    return {sid: follow_up(events.get(sid, []), receipts.get(sid, []), today) for sid in late}
+
+
+def _row(entry: _Entry, step: FollowUp | None, today: date, bucket_count: int) -> AgingRow:
+    position, aging = entry
+    identity = position.identity
+    oldest = aging.oldest_due_date
+    return AgingRow(
+        enrollment_id=identity.enrollment_id,
+        student_id=identity.student_id,
+        student_name=f"{identity.last_name} {identity.first_name}".strip(),
+        matricule=identity.matricule,
+        class_id=identity.class_id,
+        class_name=identity.class_name,
+        oldest_due_date=oldest,
+        days_overdue=(today - oldest).days if oldest else 0,
+        follow_up=step.state if step else None,
+        follow_up_on=step.due_on if step else None,
+        **_sums([entry], bucket_count).model_dump(),
+    )
 
 
 def _sums(entries: Sequence[_Entry], bucket_count: int) -> AgingAmounts:
@@ -101,6 +141,9 @@ async def aging_report(
         )
         if scope == "open" or aging.overdue_total > _ZERO:
             entries.append((position, aging))
+    follow_ups = await _follow_ups(db, entries, today)
+    if wanted := _SCOPE_STATES.get(scope):
+        entries = [e for e in entries if follow_ups[e[0].identity.student_id].state in wanted]
     entries.sort(key=lambda e: (e[1].oldest_due_date or datetime.max.date(), -e[1].overdue_total))
 
     start = 0 if size is None else (page - 1) * size
@@ -110,17 +153,7 @@ async def aging_report(
         has_grid=bool(grid),
         bucket_labels=labels,
         items=[
-            AgingRow(
-                enrollment_id=p.identity.enrollment_id,
-                student_name=f"{p.identity.last_name} {p.identity.first_name}".strip(),
-                matricule=p.identity.matricule,
-                class_id=p.identity.class_id,
-                class_name=p.identity.class_name,
-                oldest_due_date=a.oldest_due_date,
-                days_overdue=(today - a.oldest_due_date).days if a.oldest_due_date else 0,
-                **_sums([(p, a)], len(labels)).model_dump(),
-            )
-            for p, a in shown
+            _row(e, follow_ups.get(e[0].identity.student_id), today, len(labels)) for e in shown
         ],
         by_class=_by_class(entries, len(labels)),
         totals=AgingTotals(**_counts(entries), **_sums(entries, len(labels)).model_dump()),

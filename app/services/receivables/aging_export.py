@@ -10,6 +10,14 @@ from app.services.installments.overview_export import scope_labels
 from app.services.receivables.aging_documents import generate_aging_pdf, generate_aging_xlsx
 from app.services.receivables.aging_report import aging_report
 
+_POPULATIONS: dict[AgingScope, str] = {
+    "overdue": "Familles en retard",
+    "todo": "Familles à contacter",
+    "waiting": "Promesses et rappels en cours",
+    "disputed": "Créances contestées",
+    "open": "Toutes les familles redevables",
+}
+
 
 async def export_aging(
     db: AsyncSession,
@@ -32,10 +40,9 @@ async def export_aging(
         bounds=bounds,
         size=None,
     )
-    population = "Familles en retard" if scope == "overdue" else "Toutes les familles redevables"
     meta = [
         f"Année scolaire {year}",
-        f"Classe : {class_name or 'Toutes les classes'} · {population}"
+        f"Classe : {class_name or 'Toutes les classes'} · {_POPULATIONS[scope]}"
         + (f" · Recherche : {search}" if search else ""),
         f"Édité le {data.computed_at:%d/%m/%Y à %H:%M} · Montants en FCFA",
     ]

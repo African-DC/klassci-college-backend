@@ -14,8 +14,8 @@ from app.services.installments import overview as overview_module
 @pytest.mark.asyncio
 async def test_overview_standard_negotiated_and_server_filter(monkeypatch):
     people = [
-        EnrollmentIdentity(1, "Awa", "Koné", "CI001", 10, "6e A"),
-        EnrollmentIdentity(2, "Ali", "Touré", "CI002", 10, "6e A"),
+        EnrollmentIdentity(1, "Awa", "Koné", "CI001", 10, "6e A", 1),
+        EnrollmentIdentity(2, "Ali", "Touré", "CI002", 10, "6e A", 2),
     ]
 
     async def identities(_db, **_kwargs):

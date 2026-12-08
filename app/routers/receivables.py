@@ -2,13 +2,15 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_tenant_db, require_permission
+from app.core.dependencies import TokenData, get_current_user, get_tenant_db, require_permission
 from app.routers._pdf_helpers import binary_response, pdf_response
+from app.schemas.collection import CollectionEventCreate, CollectionFileResponse
 from app.schemas.receivables import AgingResponse, AgingScope
+from app.services.receivables import collection_file
 from app.services.receivables.aging_export import export_aging
 from app.services.receivables.aging_report import aging_report
 
@@ -82,3 +84,53 @@ async def export_aging_document(
         error_context="balance âgée (PDF)",
         disposition="attachment",
     )
+
+
+# Le dossier montre la dette de toutes les caisses et le téléphone des
+# responsables : il faut les deux droits.
+
+
+@router.get(
+    "/students/{student_id}",
+    response_model=CollectionFileResponse,
+    summary="Dossier de recouvrement d'un élève",
+)
+async def get_collection_file(
+    student_id: int,
+    _all: None = require_permission("payments:read:all"),
+    _: None = require_permission("collections:manage"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> CollectionFileResponse:
+    return await collection_file.get_file(db, student_id)
+
+
+@router.post(
+    "/students/{student_id}/events",
+    response_model=CollectionFileResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Consigner un échange, une promesse ou une contestation",
+)
+async def add_collection_event(
+    student_id: int,
+    data: CollectionEventCreate,
+    current_user: TokenData = Depends(get_current_user),
+    _all: None = require_permission("payments:read:all"),
+    _: None = require_permission("collections:manage"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> CollectionFileResponse:
+    return await collection_file.add_event(db, student_id, data, user_id=current_user.user_id)
+
+
+@router.post(
+    "/events/{event_id}/close",
+    response_model=CollectionFileResponse,
+    summary="Retirer une promesse ou régler une contestation",
+)
+async def close_collection_event(
+    event_id: int,
+    current_user: TokenData = Depends(get_current_user),
+    _all: None = require_permission("payments:read:all"),
+    _: None = require_permission("collections:manage"),
+    db: AsyncSession = Depends(get_tenant_db),
+) -> CollectionFileResponse:
+    return await collection_file.close_event(db, event_id, user_id=current_user.user_id)
