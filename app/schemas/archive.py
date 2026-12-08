@@ -1,6 +1,7 @@
 """Schémas de la corbeille."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -23,6 +24,11 @@ class ArchivedEntryResponse(BaseModel):
     # plus de fiche à son nom.
     archived_by_name: str | None
     reason: str | None
+    #: Date à laquelle la suppression automatique aura lieu. `None` quand la
+    #: fiche n'est pas éligible (autre sorte que l'élève, trace, délai désactivé).
+    auto_delete_at: datetime | None = None
+    #: Pourquoi la fiche reste dans la corbeille malgré le délai, en français.
+    kept_reason: str | None = None
 
 
 class ArchiveListResponse(BaseModel):
@@ -30,3 +36,21 @@ class ArchiveListResponse(BaseModel):
     total: int
     page: int
     size: int
+
+
+#: Délais proposés à l'école. `None` (jamais) se choisit à part, explicitement.
+RETENTION_CHOICES = (30, 90, 180, 365)
+
+
+class TrashRetentionResponse(BaseModel):
+    """Le délai de suppression automatique de l'établissement."""
+
+    trash_retention_days: int | None
+    #: Point de départ du délai. Remis à zéro à chaque changement de réglage.
+    trash_retention_since: datetime | None
+
+
+class TrashRetentionUpdate(BaseModel):
+    """Nouveau délai. Le champ est obligatoire : `null` veut dire « jamais »."""
+
+    trash_retention_days: Literal[30, 90, 180, 365] | None

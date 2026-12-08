@@ -140,8 +140,10 @@ def test_le_motif_en_parametre_d_url_n_est_plus_accepte(
         ) as purge_record:
             resp = client.request("DELETE", f"/admin/{segment}/42?reason={MOTIF}")
 
-    assert resp.status_code == 422
-    purge_record.assert_not_awaited()
+    # Le motif de l'URL n'est jamais lu : le geste part sans motif, et c'est
+    # le service qui le refuse, en français, avant toute destruction.
+    assert resp.status_code == 204
+    assert purge_record.await_args.kwargs["reason"] is None
 
 
 @pytest.mark.parametrize(("_entite", "segment", "_kind", "_perm"), CAS)

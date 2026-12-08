@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import enum
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     Date,
+    DateTime,
     ForeignKey,
     Integer,
     String,
@@ -21,6 +22,7 @@ from sqlalchemy.dialects import mysql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.core.datetimes import utcnow_naive
 from app.models.base import TimestampMixin, ValueEnum
 
 if TYPE_CHECKING:
@@ -411,6 +413,16 @@ class SchoolSettings(Base, TimestampMixin):
     # Un courriel sort du logiciel : si quelqu'un efface une trace, il n'efface
     # pas une boîte de réception. Vide, on retombe sur l'adresse de l'école.
     deletion_notice_emails: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Corbeille : délai avant suppression définitive automatique des élèves qui
+    # n'ont aucune trace (`NULL` = jamais). `trash_retention_since` est le point
+    # de départ du délai, remis à zéro à chaque changement de réglage : baisser
+    # le délai ne fait pas disparaître d'un coup ce qui dormait dans la corbeille.
+    trash_retention_days: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=90, server_default="90"
+    )
+    trash_retention_since: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, default=utcnow_naive
+    )
     # L'école déclare elle-même que ses inscriptions des années passées sont
     # exploitables. Tant que c'est faux, le serveur ne déduit JAMAIS si un
     # élève est nouveau : dans une base qui ne contient que l'année en cours,
